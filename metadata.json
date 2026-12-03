@@ -1,6 +1,5 @@
 {
   "name": "OutreachLab",
   "description": "B2B email campaign builder with CSV lead management, multi-variant copy editor, and AI synthetic buyer simulation.",
-  "requestFramePermissions": [],
-  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+  "requestFramePermissions": []
 }

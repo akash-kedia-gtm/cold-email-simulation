@@ -8,42 +8,26 @@ import {
   ThumbsDown,
   FilePenLine,
   RefreshCw,
-  AlertCircle,
   Check,
   ArrowUpRight,
 } from 'lucide-react';
-import type {EmailStep, Lead, SimulationResult} from '../types/campaign';
+import type {SimulationResult} from '../types/campaign';
 
 interface SimulateStepProps {
-  campaignName: string;
-  leads: Lead[];
-  steps: EmailStep[];
   simulation: SimulationResult | null;
-  onUpdateSimulation: (result: SimulationResult) => void;
   onApplyCopyToEmail: (subject: string, body: string) => void;
 }
 
 export const SimulateStep: React.FC<SimulateStepProps> = ({
-  campaignName,
-  leads,
-  steps,
   simulation,
-  onUpdateSimulation,
   onApplyCopyToEmail,
 }) => {
-  const firstStep = steps[0];
-  const activeVariant =
-    firstStep?.variants.find((v) => v.id === firstStep.activeVariantId) || firstStep?.variants[0];
-
-  const [isSimulating, setIsSimulating] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   const [suggestedSubject, setSuggestedSubject] = useState(
-    simulation?.suggestedSubject || activeVariant?.subject || '',
+    simulation?.suggestedSubject || '',
   );
   const [suggestedBody, setSuggestedBody] = useState(
-    simulation?.suggestedBody || activeVariant?.body || '',
+    simulation?.suggestedBody || '',
   );
-  const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [appliedToEmail, setAppliedToEmail] = useState(false);
 
   useEffect(() => {
@@ -55,104 +39,6 @@ export const SimulateStep: React.FC<SimulateStepProps> = ({
 
   const wordCount = suggestedBody.trim() ? suggestedBody.trim().split(/\s+/).length : 0;
 
-  const runSimulation = async (useEditedSuggestedCopy: boolean) => {
-    if (isSimulating) return;
-    setIsSimulating(true);
-    setError(null);
-    setStatusMessage(null);
-    setAppliedToEmail(false);
-
-    const subjectToTest = useEditedSuggestedCopy
-      ? suggestedSubject
-      : activeVariant?.subject || '';
-    const bodyToTest = useEditedSuggestedCopy ? suggestedBody : activeVariant?.body || '';
-
-    try {
-      const res = await fetch('/api/simulate', {
-        method: 'POST',
-        headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({
-          campaignName,
-          subject: subjectToTest,
-          body: bodyToTest,
-          leads,
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data.error || 'Simulation failed.');
-      }
-
-      const nextResult: SimulationResult = {
-        openRate: Number(data.openRate) || 0,
-        openDelta: data.openDelta || '+0.0%',
-        replyRate: Number(data.replyRate) || 0,
-        replyDelta: data.replyDelta || '+0.0%',
-        positiveRate: Number(data.positiveRate) || 0,
-        positiveLabel: data.positiveLabel || 'Moderate',
-        negativeRate: Number(data.negativeRate) || 0,
-        negativeLabel: data.negativeLabel || 'Low',
-        recommendation:
-          data.recommendation ||
-          'To improve the chances of reply rate & positive reply, try this email instead.',
-        suggestedSubject: data.suggestedSubject || subjectToTest,
-        suggestedBody: data.suggestedBody || bodyToTest,
-        buyerFeedback: Array.isArray(data.buyerFeedback) ? data.buyerFeedback : [],
-        ranAt: new Date().toISOString(),
-      };
-
-      onUpdateSimulation(nextResult);
-      setSuggestedSubject(nextResult.suggestedSubject);
-      setSuggestedBody(nextResult.suggestedBody);
-      if (useEditedSuggestedCopy) {
-        setStatusMessage('Simulation updated with latest copy');
-      }
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to run simulation.');
-    } finally {
-      setIsSimulating(false);
-    }
-  };
-
-  // Loading State
-  if (isSimulating) {
-    return (
-      <main className="flex-1 p-4 sm:p-8 flex items-center justify-center bg-slate-50">
-        <div className="bg-white border border-slate-200 rounded-xl shadow-sm p-8 sm:p-10 max-w-md w-full text-center flex flex-col items-center">
-          <div className="w-12 h-12 rounded-full bg-blue-50 flex items-center justify-center mb-5">
-            <svg
-              aria-hidden="true"
-              className="w-6 h-6 text-blue-600 animate-spin"
-              fill="none"
-              viewBox="0 0 24 24"
-            >
-              <circle
-                className="opacity-25"
-                cx="12"
-                cy="12"
-                r="10"
-                stroke="currentColor"
-                strokeWidth="3"
-              />
-              <path
-                className="opacity-90"
-                fill="currentColor"
-                d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"
-              />
-            </svg>
-          </div>
-          <h2 className="text-lg font-semibold text-slate-900 tracking-tight mb-2">
-            Simulating your campaign...
-          </h2>
-          <p className="text-sm text-slate-500 leading-relaxed">
-            We are testing your email with synthetic buyers similar to your lead list. This might
-            take a few moments.
-          </p>
-        </div>
-      </main>
-    );
-  }
-
   // Initial Empty Ready State
   if (!simulation) {
     return (
@@ -163,25 +49,19 @@ export const SimulateStep: React.FC<SimulateStepProps> = ({
           </div>
 
           <p className="text-base text-slate-600 leading-relaxed mb-8 max-w-md">
-            Try running a simulation with synthetic buyers similar to the lead list you have shared
-            with us &amp; get feedback before launching your campaign.
+            Simulation will be available when the backend is connected.
           </p>
 
           <button
             type="button"
-            onClick={() => void runSimulation(false)}
-            className="inline-flex items-center justify-center gap-2 bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold px-6 py-2.5 rounded-lg shadow-sm transition-colors focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 whitespace-nowrap shrink-0"
+            disabled
+            title="Simulation available when the backend is connected"
+            className="disabled:opacity-50 inline-flex items-center justify-center gap-2 bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold px-6 py-2.5 rounded-lg shadow-sm transition-colors focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 whitespace-nowrap shrink-0"
           >
             <Play className="w-4 h-4 fill-current" />
             <span>Simulate</span>
           </button>
 
-          {error && (
-            <div className="mt-5 w-full rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-left text-xs text-rose-700 flex items-start gap-2">
-              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-              <span>{error}</span>
-            </div>
-          )}
         </div>
       </main>
     );
@@ -191,12 +71,6 @@ export const SimulateStep: React.FC<SimulateStepProps> = ({
   return (
     <main className="flex-1 p-4 sm:p-8 flex items-start justify-center bg-slate-50">
       <div className="w-full max-w-[840px] mx-auto flex flex-col gap-6">
-        {error && (
-          <div className="rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-xs text-rose-700 flex items-center gap-2">
-            <AlertCircle className="w-4 h-4 shrink-0" />
-            <span>{error}</span>
-          </div>
-        )}
 
         {/* Top Row: 4-Column Stat Cards */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
@@ -255,7 +129,7 @@ export const SimulateStep: React.FC<SimulateStepProps> = ({
             <div className="w-full h-1.5 bg-slate-100 rounded-full overflow-hidden">
               <div
                 className="h-full bg-blue-600 rounded-full transition-all duration-500"
-                style={{width: `${Math.min(100, simulation.replyRate * 2.5)}%`}}
+                style={{width: `${Math.min(100, simulation.replyRate)}%`}}
               />
             </div>
           </div>
@@ -279,7 +153,7 @@ export const SimulateStep: React.FC<SimulateStepProps> = ({
             <div className="w-full h-1.5 bg-slate-100 rounded-full overflow-hidden">
               <div
                 className="h-full bg-blue-700 rounded-full transition-all duration-500"
-                style={{width: `${Math.min(100, simulation.positiveRate * 5)}%`}}
+                style={{width: `${Math.min(100, simulation.positiveRate)}%`}}
               />
             </div>
           </div>
@@ -303,7 +177,7 @@ export const SimulateStep: React.FC<SimulateStepProps> = ({
             <div className="w-full h-1.5 bg-slate-100 rounded-full overflow-hidden">
               <div
                 className="h-full bg-rose-500 rounded-full transition-all duration-500"
-                style={{width: `${Math.min(100, simulation.negativeRate * 5)}%`}}
+                style={{width: `${Math.min(100, simulation.negativeRate)}%`}}
               />
             </div>
           </div>
@@ -432,13 +306,11 @@ export const SimulateStep: React.FC<SimulateStepProps> = ({
 
         {/* Bottom Right Action Button */}
         <div className="flex items-center justify-end gap-4">
-          {statusMessage && (
-            <span className="text-xs font-medium text-slate-500">{statusMessage}</span>
-          )}
           <button
             type="button"
-            onClick={() => void runSimulation(true)}
-            className="inline-flex items-center gap-2 bg-white hover:bg-slate-50 text-slate-700 border border-slate-300 font-semibold text-sm px-4 py-2.5 rounded-lg shadow-sm transition-all duration-150 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 whitespace-nowrap shrink-0"
+            disabled
+            title="Simulation available when the backend is connected"
+            className="disabled:opacity-50 inline-flex items-center gap-2 bg-white hover:bg-slate-50 text-slate-700 border border-slate-300 font-semibold text-sm px-4 py-2.5 rounded-lg shadow-sm transition-all duration-150 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 whitespace-nowrap shrink-0"
           >
             <RefreshCw className="w-[18px] h-[18px] text-slate-500" />
             <span>Simulate Again</span>

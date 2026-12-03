@@ -134,7 +134,6 @@ export default function App() {
 
       {activeTab === 'email' && (
         <EmailStep
-          campaignName={activeCampaign.name}
           steps={activeCampaign.steps}
           leads={activeCampaign.leads}
           onUpdateSteps={(steps) => updateActiveCampaign((c) => ({...c, steps}))}
@@ -144,13 +143,7 @@ export default function App() {
 
       {activeTab === 'simulate' && (
         <SimulateStep
-          campaignName={activeCampaign.name}
-          leads={activeCampaign.leads}
-          steps={activeCampaign.steps}
           simulation={activeCampaign.simulation}
-          onUpdateSimulation={(simulation) =>
-            updateActiveCampaign((c) => ({...c, simulation}))
-          }
           onApplyCopyToEmail={(subject, body) => {
             updateActiveCampaign((c) => ({
               ...c,

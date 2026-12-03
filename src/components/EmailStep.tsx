@@ -15,14 +15,12 @@ import {
   Code2,
   Eye,
   X,
-  Loader2,
   Send,
 } from 'lucide-react';
 import type {EmailStep as EmailStepType, EmailVariant, Lead} from '../types/campaign';
 import {interpolateTemplate} from '../utils/csv';
 
 interface EmailStepProps {
-  campaignName: string;
   steps: EmailStepType[];
   leads: Lead[];
   onUpdateSteps: (steps: EmailStepType[]) => void;
@@ -38,7 +36,6 @@ const TEMPLATE_VARIABLES = [
 ];
 
 export const EmailStep: React.FC<EmailStepProps> = ({
-  campaignName,
   steps,
   leads,
   onUpdateSteps,
@@ -52,16 +49,9 @@ export const EmailStep: React.FC<EmailStepProps> = ({
   const [bodyVarOpen, setBodyVarOpen] = useState(false);
   const [formatMenuOpen, setFormatMenuOpen] = useState(false);
   const [linkPopoverOpen, setLinkPopoverOpen] = useState(false);
-  const [aiPopoverOpen, setAiPopoverOpen] = useState(false);
 
   const [linkText, setLinkText] = useState('Book a 10-min call');
   const [linkUrl, setLinkUrl] = useState('https://cal.com/demo');
-
-  const [aiPrompt, setAiPrompt] = useState(
-    'Write a concise, personalized cold email highlighting how we save sales ops teams 4+ hours/week on research.',
-  );
-  const [aiLoading, setAiLoading] = useState(false);
-  const [aiError, setAiError] = useState<string | null>(null);
 
   const [previewModalOpen, setPreviewModalOpen] = useState(false);
   const [testModalOpen, setTestModalOpen] = useState(false);
@@ -94,7 +84,6 @@ export const EmailStep: React.FC<EmailStepProps> = ({
         setBodyVarOpen(false);
         setFormatMenuOpen(false);
         setLinkPopoverOpen(false);
-        setAiPopoverOpen(false);
       }
     };
     document.addEventListener('mousedown', handleOutside);
@@ -223,41 +212,6 @@ export const EmailStep: React.FC<EmailStepProps> = ({
       .map((s, i) => ({...s, stepNumber: i + 1}));
     onUpdateSteps(filtered);
     setActiveStepIndex(Math.max(0, stepIdx - 1));
-  };
-
-  const handleAiAssist = async () => {
-    if (aiLoading) return;
-    setAiLoading(true);
-    setAiError(null);
-
-    try {
-      const res = await fetch('/api/email/assist', {
-        method: 'POST',
-        headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({
-          instruction: aiPrompt,
-          subject: currentVariant.subject,
-          body: currentVariant.body,
-          leads,
-          campaignName,
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data.error || 'Failed to generate copy.');
-      }
-
-      updateCurrentVariant({
-        subject: data.subject || currentVariant.subject,
-        body: data.body || currentVariant.body,
-      });
-      setAiPopoverOpen(false);
-      onSaveToast(data.note || 'Email copy updated with AI Assistant');
-    } catch (err) {
-      setAiError(err instanceof Error ? err.message : 'Unable to generate email copy.');
-    } finally {
-      setAiLoading(false);
-    }
   };
 
   const previewLead = leads[selectedPreviewLeadIdx] || leads[0];
@@ -686,65 +640,15 @@ export const EmailStep: React.FC<EmailStepProps> = ({
 
             <div className="h-5 w-px bg-slate-200 mx-1" />
 
-            {/* Sparkles / AI Writing Assistant */}
-            <div className="relative">
-              <button
-                type="button"
-                title="AI writing assistant"
-                onClick={() => {
-                  setAiError(null);
-                  setAiPopoverOpen((v) => !v);
-                }}
-                className={`w-9 h-9 border rounded-lg shadow-sm flex items-center justify-center transition-colors ${
-                  aiPopoverOpen
-                    ? 'bg-blue-50 border-blue-500 text-blue-600'
-                    : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50 hover:border-slate-300'
-                }`}
-              >
-                <Sparkles className="w-4 h-4" />
-              </button>
-
-              {aiPopoverOpen && (
-                <div className="absolute bottom-full mb-2 right-0 sm:left-1/2 sm:-translate-x-1/2 w-80 rounded-xl border border-slate-200 bg-white shadow-xl p-4 z-30 space-y-3">
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-900">
-                      <Sparkles className="w-3.5 h-3.5 text-blue-600" />
-                      <span>AI Writing Assistant</span>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => setAiPopoverOpen(false)}
-                      className="text-slate-400 hover:text-slate-700"
-                    >
-                      <X className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                  <textarea
-                    rows={3}
-                    value={aiPrompt}
-                    onChange={(e) => setAiPrompt(e.target.value)}
-                    placeholder="Describe the email angle or improvement..."
-                    className="w-full rounded-lg border border-slate-200 p-2.5 text-xs text-slate-800 focus:border-blue-500 focus:outline-none"
-                  />
-                  {aiError && <p className="text-xs text-rose-600">{aiError}</p>}
-                  <button
-                    type="button"
-                    disabled={aiLoading}
-                    onClick={handleAiAssist}
-                    className="w-full inline-flex items-center justify-center gap-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 disabled:opacity-60 py-2 text-xs font-semibold text-white transition-colors"
-                  >
-                    {aiLoading ? (
-                      <>
-                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                        <span>Drafting copy...</span>
-                      </>
-                    ) : (
-                      <span>Generate Email Copy</span>
-                    )}
-                  </button>
-                </div>
-              )}
-            </div>
+            <button
+              type="button"
+              disabled
+              aria-label="AI writing assistant"
+              title="AI writing assistant available when the backend is connected"
+              className="w-9 h-9 border rounded-lg shadow-sm flex items-center justify-center bg-white border-slate-200 text-slate-400"
+            >
+              <Sparkles className="w-4 h-4" />
+            </button>
 
             {/* Desktop / Mobile Preview Toggle */}
             <div

@@ -21,7 +21,6 @@ import {
   Download,
   X,
   AlertCircle,
-  Loader2,
 } from 'lucide-react';
 import type {Lead, LeadStatus} from '../types/campaign';
 import {parseLeadsCsv, leadsToCsv} from '../utils/csv';
@@ -68,8 +67,6 @@ export const LeadsStep: React.FC<LeadsStepProps> = ({leads, onUpdateLeads}) => {
     location: '',
   });
 
-  const [isEnriching, setIsEnriching] = useState(false);
-  const [isGeneratingLookalikes, setIsGeneratingLookalikes] = useState(false);
   const [actionNotice, setActionNotice] = useState<{type: 'success' | 'error'; text: string} | null>(
     null,
   );
@@ -176,118 +173,6 @@ export const LeadsStep: React.FC<LeadsStepProps> = ({leads, onUpdateLeads}) => {
       onUpdateLeads(SAMPLE_LEADS.map((l) => ({...l, id: `${l.id}_${Date.now()}`})));
       setIsProcessing(false);
     }, 850);
-  };
-
-  const handleEnrichLeads = async () => {
-    if (isEnriching || leads.length === 0) return;
-    setIsEnriching(true);
-    setActionNotice(null);
-
-    const targetLeads =
-      selectedLeadIds.length > 0
-        ? leads.filter((l) => selectedLeadIds.includes(l.id))
-        : leads;
-
-    try {
-      const res = await fetch('/api/leads/enrich', {
-        method: 'POST',
-        headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({leads: targetLeads}),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data.error || 'Failed to enrich leads.');
-      }
-
-      const enrichMap = new Map<
-        string,
-        {verified: boolean; personaSegment: string; painPoint: string}
-      >();
-      (data.enrichments || []).forEach(
-        (item: {id: string; verified: boolean; personaSegment: string; painPoint: string}) => {
-          enrichMap.set(item.id, item);
-        },
-      );
-
-      const updated = leads.map((lead) => {
-        const enriched = enrichMap.get(lead.id);
-        if (!enriched) return lead;
-        return {
-          ...lead,
-          verified: enriched.verified,
-          personaSegment: enriched.personaSegment,
-          painPoint: enriched.painPoint,
-        };
-      });
-
-      onUpdateLeads(updated);
-      setActionNotice({
-        type: 'success',
-        text: `AI Enrichment completed for ${enrichMap.size} ${enrichMap.size === 1 ? 'lead' : 'leads'}.`,
-      });
-    } catch (err) {
-      setActionNotice({
-        type: 'error',
-        text: err instanceof Error ? err.message : 'Unable to enrich leads.',
-      });
-    } finally {
-      setIsEnriching(false);
-    }
-  };
-
-  const handleAddLookalikes = async () => {
-    if (isGeneratingLookalikes || leads.length === 0) return;
-    setIsGeneratingLookalikes(true);
-    setActionNotice(null);
-
-    try {
-      const res = await fetch('/api/leads/lookalikes', {
-        method: 'POST',
-        headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({sampleLeads: leads.slice(0, 6), count: 5}),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data.error || 'Failed to find lookalike leads.');
-      }
-
-      const newLeads: Lead[] = (data.leads || []).map(
-        (
-          l: {
-            firstName: string;
-            lastName: string;
-            email: string;
-            jobTitle: string;
-            company: string;
-            location: string;
-          },
-          i: number,
-        ) => ({
-          id: `lookalike_${Date.now()}_${i}`,
-          firstName: l.firstName,
-          lastName: l.lastName,
-          email: l.email,
-          jobTitle: l.jobTitle,
-          company: l.company,
-          location: l.location,
-          status: 'default',
-          verified: true,
-        }),
-      );
-
-      onUpdateLeads([...leads, ...newLeads]);
-      setActionNotice({
-        type: 'success',
-        text: `Added ${newLeads.length} lookalike leads matching your prospect profile.`,
-      });
-    } catch (err) {
-      setActionNotice({
-        type: 'error',
-        text: err instanceof Error ? err.message : 'Unable to generate lookalike leads.',
-      });
-    } finally {
-      setIsGeneratingLookalikes(false);
-    }
   };
 
   const handleDownloadCsv = () => {
@@ -679,31 +564,23 @@ export const LeadsStep: React.FC<LeadsStepProps> = ({leads, onUpdateLeads}) => {
         <div className="flex items-center gap-2.5">
           <button
             type="button"
-            disabled={isEnriching}
-            onClick={handleEnrichLeads}
+            disabled
+            title="Available when the backend is connected"
             className="flex items-center gap-2 bg-white border border-slate-200 hover:bg-slate-50 disabled:opacity-60 text-slate-800 text-sm font-medium px-3.5 py-2 rounded-lg transition-colors whitespace-nowrap shrink-0"
           >
-            {isEnriching ? (
-              <Loader2 className="w-4 h-4 animate-spin text-blue-600" />
-            ) : (
-              <Sparkles className="w-4 h-4 text-slate-700" />
-            )}
-            <span>{isEnriching ? 'Enriching...' : 'AI Enrichment'}</span>
+            <Sparkles className="w-4 h-4 text-slate-700" />
+            <span>AI Enrichment</span>
           </button>
 
           <div ref={splitMenuRef} className="relative inline-flex rounded-lg shadow-sm">
             <button
               type="button"
-              disabled={isGeneratingLookalikes}
-              onClick={handleAddLookalikes}
+              disabled
+              title="Available when the backend is connected"
               className="flex items-center gap-1.5 bg-[#007bff] hover:bg-blue-600 disabled:opacity-70 text-white text-sm font-medium px-3.5 py-2 rounded-l-lg transition-colors whitespace-nowrap shrink-0"
             >
-              {isGeneratingLookalikes ? (
-                <Loader2 className="w-4 h-4 animate-spin" />
-              ) : (
-                <Plus className="w-4 h-4" />
-              )}
-              <span>{isGeneratingLookalikes ? 'Finding leads...' : 'Add more like these'}</span>
+              <Plus className="w-4 h-4" />
+              <span>Add more like these</span>
             </button>
             <button
               type="button"
