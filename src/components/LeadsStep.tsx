@@ -381,11 +381,11 @@ export const LeadsStep: React.FC<LeadsStepProps> = ({leads, onUpdateLeads}) => {
   // Processing state
   if (isProcessing) {
     return (
-      <main className="flex-1 p-8 flex items-center justify-center bg-slate-50">
+      <main className="flex-1 p-4 sm:p-8 flex items-center justify-center bg-slate-50">
         {hiddenInput}
         <section
           aria-labelledby="leads-processing-heading"
-          className="w-full max-w-3xl bg-white rounded-2xl border border-slate-200 shadow-sm p-8"
+          className="w-full max-w-3xl bg-white rounded-2xl border border-slate-200 shadow-sm p-6 sm:p-8"
         >
           <div className="py-16 flex flex-col items-center justify-center text-center">
             <div
@@ -406,11 +406,11 @@ export const LeadsStep: React.FC<LeadsStepProps> = ({leads, onUpdateLeads}) => {
   // Empty Upload Dropzone State
   if (leads.length === 0) {
     return (
-      <main className="flex-1 p-8 flex items-center justify-center bg-slate-50">
+      <main className="flex-1 p-4 sm:p-8 flex items-center justify-center bg-slate-50">
         {hiddenInput}
         <section
           aria-labelledby="leads-import-heading"
-          className="w-full max-w-3xl bg-white rounded-2xl border border-slate-200 shadow-sm p-8"
+          className="w-full max-w-3xl bg-white rounded-2xl border border-slate-200 shadow-sm p-6 sm:p-8"
         >
           <div className="mb-6">
             <h2 id="leads-import-heading" className="text-lg font-semibold text-slate-900">
@@ -501,14 +501,15 @@ export const LeadsStep: React.FC<LeadsStepProps> = ({leads, onUpdateLeads}) => {
 
   // Populated Leads Table State
   return (
-    <main className="flex-1 px-6 py-5 max-w-[1600px] w-full mx-auto flex flex-col gap-4 bg-[#fcfcfd]">
-      {hiddenInput}
+    <div className="flex-1 w-full bg-[#fcfcfd]">
+      <main className="px-4 sm:px-6 py-4 sm:py-5 max-w-[1600px] w-full mx-auto flex flex-col gap-4">
+        {hiddenInput}
 
-      {/* Leads Toolbar */}
-      <section className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-2.5 flex-1">
-          {/* Search Input */}
-          <div className="relative w-64 sm:w-72">
+        {/* Leads Toolbar */}
+        <section className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-2.5 flex-1 min-w-0">
+            {/* Search Input */}
+            <div className="relative w-full sm:w-64 lg:w-72">
             <span className="absolute inset-y-0 left-3 flex items-center pointer-events-none text-slate-400">
               <Search className="w-4 h-4" />
             </span>
@@ -834,7 +835,7 @@ export const LeadsStep: React.FC<LeadsStepProps> = ({leads, onUpdateLeads}) => {
           <table className="w-full text-left border-collapse">
             <thead>
               <tr className="border-b border-slate-200 bg-white text-[11px] font-semibold tracking-wider text-slate-500 uppercase">
-                <th className="w-20 px-4 py-3 border-r border-slate-200">
+                <th className="w-16 sm:w-20 px-3 sm:px-4 py-3 border-r border-slate-200">
                   <input
                     type="checkbox"
                     checked={allSelected}
@@ -843,7 +844,7 @@ export const LeadsStep: React.FC<LeadsStepProps> = ({leads, onUpdateLeads}) => {
                     className="w-4 h-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500 cursor-pointer"
                   />
                 </th>
-                <th className="px-4 py-3 border-r border-slate-200 min-w-[160px]">
+                <th className="px-3 sm:px-4 py-3 border-r border-slate-200 min-w-[110px] lg:min-w-[145px]">
                   <button
                     type="button"
                     onClick={() => toggleHeaderSort('firstName')}
@@ -856,7 +857,7 @@ export const LeadsStep: React.FC<LeadsStepProps> = ({leads, onUpdateLeads}) => {
                     {renderSortIcon('firstName')}
                   </button>
                 </th>
-                <th className="px-4 py-3 border-r border-slate-200 min-w-[150px]">
+                <th className="px-3 sm:px-4 py-3 border-r border-slate-200 min-w-[110px] lg:min-w-[140px]">
                   <button
                     type="button"
                     onClick={() => toggleHeaderSort('lastName')}
@@ -869,7 +870,7 @@ export const LeadsStep: React.FC<LeadsStepProps> = ({leads, onUpdateLeads}) => {
                     {renderSortIcon('lastName')}
                   </button>
                 </th>
-                <th className="px-4 py-3 border-r border-slate-200 min-w-[210px]">
+                <th className="px-3 sm:px-4 py-3 border-r border-slate-200 min-w-[160px] lg:min-w-[200px]">
                   <button
                     type="button"
                     onClick={() => toggleHeaderSort('jobTitle')}
@@ -882,7 +883,7 @@ export const LeadsStep: React.FC<LeadsStepProps> = ({leads, onUpdateLeads}) => {
                     {renderSortIcon('jobTitle')}
                   </button>
                 </th>
-                <th className="px-4 py-3 border-r border-slate-200 min-w-[180px]">
+                <th className="px-3 sm:px-4 py-3 border-r border-slate-200 min-w-[130px] lg:min-w-[170px]">
                   <button
                     type="button"
                     onClick={() => toggleHeaderSort('company')}
@@ -895,7 +896,7 @@ export const LeadsStep: React.FC<LeadsStepProps> = ({leads, onUpdateLeads}) => {
                     {renderSortIcon('company')}
                   </button>
                 </th>
-                <th className="px-4 py-3 min-w-[200px]">
+                <th className="px-3 sm:px-4 py-3 min-w-[140px] lg:min-w-[180px]">
                   <button
                     type="button"
                     onClick={() => toggleHeaderSort('location')}
@@ -1189,7 +1190,8 @@ export const LeadsStep: React.FC<LeadsStepProps> = ({leads, onUpdateLeads}) => {
           onSubmit={handleAddManualLead}
         />
       )}
-    </main>
+      </main>
+    </div>
   );
 };
 

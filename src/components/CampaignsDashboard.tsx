@@ -126,10 +126,10 @@ export const CampaignsDashboard: React.FC<CampaignsDashboardProps> = ({
 
   return (
     <div className="min-h-screen bg-white text-slate-900">
-      <main className="max-w-[1440px] mx-auto px-6 py-5">
+      <main className="max-w-[1440px] mx-auto px-4 sm:px-6 py-4 sm:py-5">
         {/* Top Filter Bar */}
-        <header ref={filterBarRef} className="flex flex-wrap items-center gap-4 mb-4">
-          <div className="relative w-72">
+        <header ref={filterBarRef} className="flex flex-wrap items-center gap-3 sm:gap-4 mb-4">
+          <div className="relative w-full sm:w-72">
             <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3.5">
               <Search className="h-4 w-4 text-slate-400" />
             </div>
@@ -255,7 +255,7 @@ export const CampaignsDashboard: React.FC<CampaignsDashboardProps> = ({
         </header>
 
         {/* Action Row */}
-        <section className="flex flex-wrap items-center justify-between gap-3 mb-6">
+        <section className="flex flex-wrap items-center justify-between gap-3 mb-5">
           <div className="flex items-center gap-3">
             <button
               type="button"
@@ -302,11 +302,11 @@ export const CampaignsDashboard: React.FC<CampaignsDashboardProps> = ({
         {/* Empty State or Populated Campaigns Table */}
         {campaigns.length === 0 ? (
           <section className="relative" data-purpose="table-and-empty-state">
-            <div className="overflow-hidden rounded-xl border border-slate-200 bg-white">
-              <table className="w-full border-collapse text-left">
+            <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
+              <table className="w-full min-w-[640px] border-collapse text-left">
                 <thead>
                   <tr className="border-b border-slate-200 bg-white text-xs font-medium uppercase tracking-wider text-slate-500">
-                    <th className="w-14 border-r border-slate-200 px-4 py-3.5 text-center">
+                    <th className="w-14 border-r border-slate-200 px-4 py-3 text-center">
                       <input
                         disabled
                         type="checkbox"
@@ -314,17 +314,17 @@ export const CampaignsDashboard: React.FC<CampaignsDashboardProps> = ({
                         className="h-4 w-4 rounded border-slate-300 text-blue-600"
                       />
                     </th>
-                    <th className="w-[22%] border-r border-slate-200 px-4 py-3.5">NAME</th>
-                    <th className="w-[20%] border-r border-slate-200 px-4 py-3.5">TYPE</th>
-                    <th className="w-[20%] border-r border-slate-200 px-4 py-3.5">STATUS</th>
-                    <th className="w-[20%] border-r border-slate-200 px-4 py-3.5">ACTIVITY</th>
-                    <th className="px-4 py-3.5">OUTCOME</th>
+                    <th className="w-[22%] border-r border-slate-200 px-4 py-3">NAME</th>
+                    <th className="w-[20%] border-r border-slate-200 px-4 py-3">TYPE</th>
+                    <th className="w-[20%] border-r border-slate-200 px-4 py-3">STATUS</th>
+                    <th className="w-[20%] border-r border-slate-200 px-4 py-3">ACTIVITY</th>
+                    <th className="px-4 py-3">OUTCOME</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {Array.from({length: 7}).map((_, idx) => (
+                  {Array.from({length: 6}).map((_, idx) => (
                     <tr key={idx}>
-                      <td className="border-r border-slate-100 px-4 py-4 text-center">
+                      <td className="border-r border-slate-100 px-4 py-3.5 text-center">
                         <input
                           disabled
                           type="checkbox"
@@ -332,20 +332,20 @@ export const CampaignsDashboard: React.FC<CampaignsDashboardProps> = ({
                           className="h-4 w-4 rounded border-slate-200"
                         />
                       </td>
-                      <td className="border-r border-slate-100 px-4 py-4">
-                        <div className="h-5 w-4/5 rounded-md bg-slate-100" />
+                      <td className="border-r border-slate-100 px-4 py-3.5">
+                        <div className="h-4 w-4/5 rounded-md bg-slate-100" />
                       </td>
-                      <td className="border-r border-slate-100 px-4 py-4">
-                        <div className="h-5 w-4/5 rounded-md bg-slate-100" />
+                      <td className="border-r border-slate-100 px-4 py-3.5">
+                        <div className="h-4 w-4/5 rounded-md bg-slate-100" />
                       </td>
-                      <td className="border-r border-slate-100 px-4 py-4">
-                        <div className="h-5 w-4/5 rounded-md bg-slate-100" />
+                      <td className="border-r border-slate-100 px-4 py-3.5">
+                        <div className="h-4 w-4/5 rounded-md bg-slate-100" />
                       </td>
-                      <td className="border-r border-slate-100 px-4 py-4">
-                        <div className="h-5 w-4/5 rounded-md bg-slate-100" />
+                      <td className="border-r border-slate-100 px-4 py-3.5">
+                        <div className="h-4 w-4/5 rounded-md bg-slate-100" />
                       </td>
-                      <td className="px-4 py-4">
-                        <div className="h-5 w-4/5 rounded-md bg-slate-100" />
+                      <td className="px-4 py-3.5">
+                        <div className="h-4 w-4/5 rounded-md bg-slate-100" />
                       </td>
                     </tr>
                   ))}
@@ -355,7 +355,7 @@ export const CampaignsDashboard: React.FC<CampaignsDashboardProps> = ({
 
             <div className="table-fade-overlay pointer-events-none absolute inset-x-0 bottom-0 top-1/3" />
 
-            <div className="relative z-10 -mt-36 flex flex-col items-center justify-center pb-12 text-center">
+            <div className="relative z-10 -mt-28 flex flex-col items-center justify-center pb-6 text-center">
               <div className="flex h-20 w-20 items-center justify-center rounded-2xl bg-gradient-to-b from-[#3b82f6] via-[#5ea8a7] to-[#a3d977] shadow-lg">
                 <Target className="h-9 w-9 text-white stroke-[1.75]" />
               </div>

@@ -44,14 +44,14 @@ export const CampaignBuilderHeader: React.FC<CampaignBuilderHeaderProps> = ({
   ];
 
   return (
-    <header className="h-16 bg-white border-b border-slate-200 px-6 flex items-center justify-between sticky top-0 z-30 shrink-0">
+    <header className="h-16 bg-white border-b border-slate-200 px-4 sm:px-6 flex items-center justify-between gap-3 sticky top-0 z-30 shrink-0">
       {/* Left: Back Arrow and Campaign Title */}
-      <div className="flex items-center gap-3 min-w-[220px]">
+      <div className="flex items-center gap-2 sm:gap-3 min-w-0 md:flex-1">
         <button
           type="button"
           onClick={onBack}
           aria-label="Back to campaigns"
-          className="p-1.5 rounded-lg text-slate-500 hover:text-slate-800 hover:bg-slate-100 transition-colors"
+          className="p-1.5 rounded-lg text-slate-500 hover:text-slate-800 hover:bg-slate-100 transition-colors shrink-0"
         >
           <ArrowLeft className="w-5 h-5" />
         </button>
@@ -70,7 +70,7 @@ export const CampaignBuilderHeader: React.FC<CampaignBuilderHeaderProps> = ({
                 setIsEditingName(false);
               }
             }}
-            className="text-sm font-semibold text-slate-900 bg-slate-50 border border-blue-500 rounded-md px-2 py-1 focus:outline-none w-52"
+            className="text-sm font-semibold text-slate-900 bg-slate-50 border border-blue-500 rounded-md px-2 py-1 focus:outline-none w-36 sm:w-52 max-w-full"
           />
         ) : (
           <button
@@ -80,9 +80,9 @@ export const CampaignBuilderHeader: React.FC<CampaignBuilderHeaderProps> = ({
               setIsEditingName(true);
             }}
             title="Click to rename campaign"
-            className="group flex items-center gap-1.5 text-left rounded-md px-1.5 py-1 -ml-1.5 hover:bg-slate-50 transition-colors"
+            className="group flex items-center gap-1.5 text-left rounded-md px-1.5 py-1 -ml-1.5 hover:bg-slate-50 transition-colors min-w-0"
           >
-            <h1 className="text-[15px] font-semibold text-slate-900 tracking-tight truncate max-w-[200px]">
+            <h1 className="text-sm sm:text-[15px] font-semibold text-slate-900 tracking-tight truncate max-w-[130px] sm:max-w-[200px]">
               {campaign.name}
             </h1>
             <Pencil className="w-3.5 h-3.5 text-slate-400 opacity-0 group-hover:opacity-100 transition-opacity shrink-0" />
@@ -91,7 +91,7 @@ export const CampaignBuilderHeader: React.FC<CampaignBuilderHeaderProps> = ({
       </div>
 
       {/* Center: 3-Step Tab Navigation */}
-      <nav aria-label="Campaign steps" className="flex items-center gap-8 h-full">
+      <nav aria-label="Campaign steps" className="flex items-center gap-4 sm:gap-8 h-full shrink-0">
         {tabs.map((tab) => {
           const isActive = activeTab === tab.id;
           return (
@@ -113,7 +113,7 @@ export const CampaignBuilderHeader: React.FC<CampaignBuilderHeaderProps> = ({
       </nav>
 
       {/* Right: Quiet Status Metadata + Primary Launch Campaign Button */}
-      <div className="flex items-center justify-end gap-4 min-w-[220px]">
+      <div className="flex items-center justify-end gap-3 sm:gap-4 min-w-0 md:flex-1">
         <span className="hidden lg:inline-flex items-center gap-1.5 text-xs font-medium text-slate-500 tabular-nums whitespace-nowrap">
           <span>{campaign.status}</span>
           <span aria-hidden="true">·</span>
@@ -125,7 +125,7 @@ export const CampaignBuilderHeader: React.FC<CampaignBuilderHeaderProps> = ({
         <button
           type="button"
           onClick={onLaunchClick}
-          className={`inline-flex items-center gap-2 text-sm font-semibold px-4 py-2 rounded-lg shadow-sm transition-colors whitespace-nowrap shrink-0 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 ${
+          className={`inline-flex items-center gap-1.5 sm:gap-2 text-xs sm:text-sm font-semibold px-3 sm:px-4 py-2 rounded-lg shadow-sm transition-colors whitespace-nowrap shrink-0 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 ${
             campaign.status === 'Active'
               ? 'bg-emerald-600 hover:bg-emerald-700 text-white'
               : 'bg-blue-600 hover:bg-blue-700 text-white'
@@ -134,12 +134,14 @@ export const CampaignBuilderHeader: React.FC<CampaignBuilderHeaderProps> = ({
           {campaign.status === 'Active' ? (
             <>
               <CheckCircle2 className="w-4 h-4" />
-              <span>Campaign Active</span>
+              <span className="hidden sm:inline">Campaign Active</span>
+              <span className="sm:hidden">Active</span>
             </>
           ) : (
             <>
               <Rocket className="w-4 h-4" />
-              <span>Launch Campaign</span>
+              <span className="hidden sm:inline">Launch Campaign</span>
+              <span className="sm:hidden">Launch</span>
             </>
           )}
         </button>

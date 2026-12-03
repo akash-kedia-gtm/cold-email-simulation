@@ -272,7 +272,7 @@ export const EmailStep: React.FC<EmailStepProps> = ({
 
   return (
     <div className="flex-1 flex flex-col bg-[#f8fafc] relative">
-      <main className="flex-1 flex flex-col items-center px-6 pt-8 pb-28">
+      <main className="flex-1 flex flex-col items-center px-4 sm:px-6 pt-5 sm:pt-7 pb-24">
         {/* Step Switcher (visible when follow-up steps exist) */}
         {steps.length > 1 && (
           <div className="w-full max-w-[1060px] mb-4 flex flex-wrap items-center justify-between gap-3">
@@ -332,7 +332,7 @@ export const EmailStep: React.FC<EmailStepProps> = ({
         )}
 
         <div
-          className={`w-full transition-all duration-150 flex items-start gap-6 ${
+          className={`w-full transition-all duration-150 flex flex-col md:flex-row items-stretch md:items-start gap-5 md:gap-6 ${
             previewDevice === 'mobile' ? 'max-w-[660px]' : 'max-w-[1060px]'
           }`}
         >
@@ -379,7 +379,7 @@ export const EmailStep: React.FC<EmailStepProps> = ({
             </div>
 
             {/* Email Body Editor Box */}
-            <div className="bg-white border border-slate-200 rounded-xl shadow-sm flex flex-col min-h-[420px] focus-within:ring-2 focus-within:ring-blue-500/20 focus-within:border-blue-500 transition-all overflow-hidden">
+            <div className="bg-white border border-slate-200 rounded-xl shadow-sm flex flex-col min-h-[260px] sm:min-h-[320px] xl:min-h-[380px] focus-within:ring-2 focus-within:ring-blue-500/20 focus-within:border-blue-500 transition-all overflow-hidden">
               {editorMode === 'code' && (
                 <div className="border-b border-slate-100 bg-slate-50 px-4 py-2 text-xs font-mono text-slate-500 flex items-center justify-between">
                   <span>HTML Source Mode</span>
@@ -420,7 +420,7 @@ export const EmailStep: React.FC<EmailStepProps> = ({
           </section>
 
           {/* Right Side Panel: Variants */}
-          <aside className="w-[210px] shrink-0 flex flex-col gap-3 pt-0.5">
+          <aside className="w-full md:w-[210px] shrink-0 flex flex-col gap-3 pt-0.5">
             <button
               type="button"
               onClick={handleAddVariant}
@@ -434,7 +434,7 @@ export const EmailStep: React.FC<EmailStepProps> = ({
               const isActive = variant.id === currentVariant.id;
               return (
                 <div key={variant.id} className="relative flex items-center group">
-                  {isActive && <div className="hidden sm:block w-6 -ml-6 variant-connector" />}
+                  {isActive && <div className="hidden md:block w-6 -ml-6 variant-connector" />}
                   <button
                     type="button"
                     aria-pressed={isActive}
@@ -479,10 +479,10 @@ export const EmailStep: React.FC<EmailStepProps> = ({
       </main>
 
       {/* Fixed Bottom Formatting & Action Toolbar */}
-      <footer className="fixed bottom-0 inset-x-0 bg-[#f8fafc]/90 backdrop-blur-sm border-t border-slate-200/80 py-3.5 px-6 z-20">
+      <footer className="fixed bottom-0 inset-x-0 bg-[#f8fafc]/90 backdrop-blur-sm border-t border-slate-200/80 py-3 px-4 sm:px-6 z-20">
         <div
           ref={toolbarRef}
-          className="max-w-[1060px] mx-auto flex items-center justify-between gap-4 relative"
+          className="max-w-[1060px] mx-auto flex flex-wrap items-center justify-between gap-3 sm:gap-4 relative"
         >
           <div className="hidden md:block w-[110px]" />
 

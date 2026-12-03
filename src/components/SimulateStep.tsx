@@ -117,7 +117,7 @@ export const SimulateStep: React.FC<SimulateStepProps> = ({
   // Loading State
   if (isSimulating) {
     return (
-      <main className="flex-1 p-8 flex items-center justify-center bg-slate-50">
+      <main className="flex-1 p-4 sm:p-8 flex items-center justify-center bg-slate-50">
         <div className="bg-white border border-slate-200 rounded-xl shadow-sm p-8 sm:p-10 max-w-md w-full text-center flex flex-col items-center">
           <div className="w-12 h-12 rounded-full bg-blue-50 flex items-center justify-center mb-5">
             <svg
@@ -156,7 +156,7 @@ export const SimulateStep: React.FC<SimulateStepProps> = ({
   // Initial Empty Ready State
   if (!simulation) {
     return (
-      <main className="flex-1 p-8 flex items-center justify-center bg-slate-50">
+      <main className="flex-1 p-4 sm:p-8 flex items-center justify-center bg-slate-50">
         <div className="w-full max-w-lg bg-white rounded-xl border border-slate-200 shadow-sm p-8 sm:p-10 flex flex-col items-center text-center">
           <div className="w-14 h-14 rounded-full bg-blue-50 text-blue-600 flex items-center justify-center mb-6">
             <Sparkles className="w-7 h-7" />
@@ -189,7 +189,7 @@ export const SimulateStep: React.FC<SimulateStepProps> = ({
 
   // Simulation Results State
   return (
-    <main className="flex-1 p-8 flex items-start justify-center bg-slate-50">
+    <main className="flex-1 p-4 sm:p-8 flex items-start justify-center bg-slate-50">
       <div className="w-full max-w-[840px] mx-auto flex flex-col gap-6">
         {error && (
           <div className="rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-xs text-rose-700 flex items-center gap-2">
