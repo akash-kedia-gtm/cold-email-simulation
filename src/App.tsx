@@ -1,0 +1,301 @@
+import {useEffect, useState} from 'react';
+import {CheckCircle2, Rocket, X, PauseCircle} from 'lucide-react';
+import type {Campaign, CampaignTab, CampaignType} from './types/campaign';
+import {createNewCampaign, loadCampaigns, saveCampaigns} from './utils/storage';
+import {CampaignsDashboard} from './components/CampaignsDashboard';
+import {CampaignBuilderHeader} from './components/CampaignBuilderHeader';
+import {LeadsStep} from './components/LeadsStep';
+import {EmailStep} from './components/EmailStep';
+import {SimulateStep} from './components/SimulateStep';
+
+export default function App() {
+  const [campaigns, setCampaigns] = useState<Campaign[]>(() => loadCampaigns());
+  const [activeCampaignId, setActiveCampaignId] = useState<string | null>(null);
+  const [activeTab, setActiveTab] = useState<CampaignTab>('leads');
+  const [defaultDailyLimit, setDefaultDailyLimit] = useState<number>(50);
+  const [launchModalOpen, setLaunchModalOpen] = useState(false);
+  const [toast, setToast] = useState<string | null>(null);
+
+  useEffect(() => {
+    saveCampaigns(campaigns);
+  }, [campaigns]);
+
+  useEffect(() => {
+    if (!toast) return;
+    const timer = setTimeout(() => setToast(null), 3200);
+    return () => clearTimeout(timer);
+  }, [toast]);
+
+  const activeCampaign = campaigns.find((c) => c.id === activeCampaignId) || null;
+
+  const updateActiveCampaign = (updater: (camp: Campaign) => Campaign) => {
+    if (!activeCampaignId) return;
+    setCampaigns((prev) =>
+      prev.map((c) =>
+        c.id === activeCampaignId ? {...updater(c), updatedAt: new Date().toISOString()} : c,
+      ),
+    );
+  };
+
+  const handleCreateCampaign = (type: CampaignType = 'Email Sequence') => {
+    const newCamp = createNewCampaign(type);
+    newCamp.settings.dailyLimit = defaultDailyLimit;
+    setCampaigns((prev) => [newCamp, ...prev]);
+    setActiveCampaignId(newCamp.id);
+    setActiveTab('leads');
+  };
+
+  const handleDeleteCampaigns = (ids: string[]) => {
+    setCampaigns((prev) => prev.filter((c) => !ids.includes(c.id)));
+    if (activeCampaignId && ids.includes(activeCampaignId)) {
+      setActiveCampaignId(null);
+    }
+  };
+
+  const handleDuplicateCampaign = (id: string) => {
+    const source = campaigns.find((c) => c.id === id);
+    if (!source) return;
+    const now = new Date().toISOString();
+    const copy: Campaign = {
+      ...source,
+      id: `camp_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      name: `${source.name} (Copy)`,
+      status: 'Draft',
+      createdAt: now,
+      updatedAt: now,
+      launchedAt: undefined,
+    };
+    setCampaigns((prev) => [copy, ...prev]);
+    setToast(`Duplicated "${source.name}"`);
+  };
+
+  const handleToggleStatus = (id: string) => {
+    setCampaigns((prev) =>
+      prev.map((c) => {
+        if (c.id !== id) return c;
+        const nextStatus = c.status === 'Active' ? 'Paused' : 'Active';
+        return {
+          ...c,
+          status: nextStatus,
+          launchedAt: nextStatus === 'Active' ? c.launchedAt || new Date().toISOString() : c.launchedAt,
+          updatedAt: new Date().toISOString(),
+        };
+      }),
+    );
+  };
+
+  if (!activeCampaign) {
+    return (
+      <>
+        <CampaignsDashboard
+          campaigns={campaigns}
+          onCreateCampaign={handleCreateCampaign}
+          onOpenCampaign={(id) => {
+            setActiveCampaignId(id);
+            setActiveTab('leads');
+          }}
+          onDeleteCampaigns={handleDeleteCampaigns}
+          onDuplicateCampaign={handleDuplicateCampaign}
+          onToggleStatus={handleToggleStatus}
+          defaultDailyLimit={defaultDailyLimit}
+          onUpdateDefaultDailyLimit={(limit) => {
+            setDefaultDailyLimit(limit);
+            setToast(`Default daily limit updated to ${limit}`);
+          }}
+        />
+        {toast && <ToastBanner message={toast} onClose={() => setToast(null)} />}
+      </>
+    );
+  }
+
+  const firstVariant = activeCampaign.steps[0]?.variants[0];
+  const hasLeads = activeCampaign.leads.length > 0;
+  const hasEmailCopy = Boolean(
+    firstVariant && (firstVariant.subject.trim() || firstVariant.body.trim()),
+  );
+
+  return (
+    <div className="min-h-screen flex flex-col bg-slate-50 text-slate-900">
+      <CampaignBuilderHeader
+        campaign={activeCampaign}
+        activeTab={activeTab}
+        onSelectTab={setActiveTab}
+        onBack={() => setActiveCampaignId(null)}
+        onRename={(name) => updateActiveCampaign((c) => ({...c, name}))}
+        onLaunchClick={() => setLaunchModalOpen(true)}
+      />
+
+      {activeTab === 'leads' && (
+        <LeadsStep
+          leads={activeCampaign.leads}
+          onUpdateLeads={(leads) => updateActiveCampaign((c) => ({...c, leads}))}
+        />
+      )}
+
+      {activeTab === 'email' && (
+        <EmailStep
+          campaignName={activeCampaign.name}
+          steps={activeCampaign.steps}
+          leads={activeCampaign.leads}
+          onUpdateSteps={(steps) => updateActiveCampaign((c) => ({...c, steps}))}
+          onSaveToast={(msg) => setToast(msg)}
+        />
+      )}
+
+      {activeTab === 'simulate' && (
+        <SimulateStep
+          campaignName={activeCampaign.name}
+          leads={activeCampaign.leads}
+          steps={activeCampaign.steps}
+          simulation={activeCampaign.simulation}
+          onUpdateSimulation={(simulation) =>
+            updateActiveCampaign((c) => ({...c, simulation}))
+          }
+          onApplyCopyToEmail={(subject, body) => {
+            updateActiveCampaign((c) => ({
+              ...c,
+              steps: c.steps.map((step, idx) => {
+                if (idx !== 0) return step;
+                return {
+                  ...step,
+                  variants: step.variants.map((v) =>
+                    v.id === step.activeVariantId ? {...v, subject, body} : v,
+                  ),
+                };
+              }),
+            }));
+            setToast('Suggested copy applied to your active email variant');
+          }}
+        />
+      )}
+
+      {/* Launch / Pause Campaign Modal */}
+      {launchModalOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 backdrop-blur-[1px] p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="launch-modal-title"
+        >
+          <div className="w-full max-w-md rounded-xl border border-slate-200 bg-white shadow-xl overflow-hidden">
+            <div className="flex items-center justify-between border-b border-slate-200 px-5 py-4">
+              <h2 id="launch-modal-title" className="text-base font-semibold text-slate-900">
+                {activeCampaign.status === 'Active' ? 'Campaign Controls' : 'Launch Campaign'}
+              </h2>
+              <button
+                type="button"
+                onClick={() => setLaunchModalOpen(false)}
+                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-5 space-y-4">
+              <div className="space-y-2.5 text-sm">
+                <div className="flex items-center justify-between py-1.5 border-b border-slate-100">
+                  <span className="text-slate-600">Leads imported</span>
+                  <span
+                    className={`font-semibold tabular-nums ${
+                      hasLeads ? 'text-emerald-700' : 'text-amber-600'
+                    }`}
+                  >
+                    {activeCampaign.leads.length} leads
+                  </span>
+                </div>
+                <div className="flex items-center justify-between py-1.5 border-b border-slate-100">
+                  <span className="text-slate-600">Email sequence</span>
+                  <span
+                    className={`font-semibold ${
+                      hasEmailCopy ? 'text-emerald-700' : 'text-amber-600'
+                    }`}
+                  >
+                    {hasEmailCopy
+                      ? `${activeCampaign.steps.length} ${
+                          activeCampaign.steps.length === 1 ? 'step' : 'steps'
+                        } ready`
+                      : 'Draft empty'}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between py-1.5">
+                  <span className="text-slate-600">Buyer simulation</span>
+                  <span className="font-semibold text-slate-700">
+                    {activeCampaign.simulation
+                      ? `${activeCampaign.simulation.replyRate.toFixed(1)}% projected reply`
+                      : 'Optional'}
+                  </span>
+                </div>
+              </div>
+
+              {(!hasLeads || !hasEmailCopy) && (
+                <p className="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
+                  Add at least 1 lead and write your email copy before launching for best results.
+                </p>
+              )}
+            </div>
+
+            <div className="flex items-center justify-end gap-2.5 border-t border-slate-200 bg-slate-50 px-5 py-3.5">
+              <button
+                type="button"
+                onClick={() => setLaunchModalOpen(false)}
+                className="rounded-lg border border-slate-200 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-100"
+              >
+                Cancel
+              </button>
+              {activeCampaign.status === 'Active' ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    updateActiveCampaign((c) => ({...c, status: 'Paused'}));
+                    setLaunchModalOpen(false);
+                    setToast(`"${activeCampaign.name}" paused`);
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-amber-600 px-4 py-2 text-sm font-semibold text-white hover:bg-amber-700"
+                >
+                  <PauseCircle className="w-4 h-4" />
+                  <span>Pause Campaign</span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => {
+                    updateActiveCampaign((c) => ({
+                      ...c,
+                      status: 'Active',
+                      launchedAt: new Date().toISOString(),
+                    }));
+                    setLaunchModalOpen(false);
+                    setToast(`"${activeCampaign.name}" is now active`);
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700"
+                >
+                  <Rocket className="w-4 h-4" />
+                  <span>Confirm Launch</span>
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {toast && <ToastBanner message={toast} onClose={() => setToast(null)} />}
+    </div>
+  );
+}
+
+function ToastBanner({message, onClose}: {message: string; onClose: () => void}) {
+  return (
+    <div className="fixed bottom-20 right-6 z-50 flex items-center gap-2.5 rounded-lg border border-slate-200 bg-slate-900 px-4 py-2.5 text-sm font-medium text-white shadow-lg">
+      <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+      <span>{message}</span>
+      <button
+        type="button"
+        onClick={onClose}
+        aria-label="Dismiss notification"
+        className="ml-1 text-slate-400 hover:text-white"
+      >
+        <X className="w-3.5 h-3.5" />
+      </button>
+    </div>
+  );
+}

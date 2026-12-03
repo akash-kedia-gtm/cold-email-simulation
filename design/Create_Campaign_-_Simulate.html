@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+
+<html lang="en"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>Untitled Campaign - Leads</title>
+<!-- Tailwind CSS v3 CDN with forms and container-queries plugins -->
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<script data-purpose="tailwind-config" id="tailwind-config">
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            brand: {
+              50: '#eff6ff',
+              100: '#dbeafe',
+              500: '#2563eb',
+              600: '#1d4ed8',
+              700: '#1e40af',
+            }
+          },
+          fontFamily: {
+            sans: ['Inter', 'system-ui', '-apple-system', 'BlinkMacSystemFont', 'Segoe UI', 'Roboto', 'sans-serif'],
+          }
+        }
+      }
+    }
+  </script>
+<style data-purpose="base-typography">
+    body {
+      font-family: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Roboto', sans-serif;
+      background-color: #f8fafc;
+      color: #0f172a;
+    }
+  </style>
+<meta content="web_standard" name="shell-type"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/></head>
+<body class="min-h-screen flex bg-slate-50 text-slate-900 antialiased">
+<!-- BEGIN: LeftSidebar -->
+<!-- Minimal icon navigation sidebar matching modern SaaS outreach layout -->
+<!-- END: LeftSidebar -->
+<!-- BEGIN: AppShell -->
+<!-- Main application wrapper containing Top Navigation Bar and Workspace -->
+<div class="flex-1 flex flex-col min-w-0">
+<!-- BEGIN: TopNavigationBar -->
+<header class="h-16 bg-white border-b border-slate-200 px-6 flex items-center justify-between shrink-0" data-purpose="top-navigation-bar">
+<!-- Left: Back Arrow and Campaign Title -->
+<div class="flex items-center space-x-3">
+<a aria-label="Back to campaigns" class="p-1.5 rounded-lg text-slate-500 hover:text-slate-800 hover:bg-slate-100 transition-colors" href="#">
+<svg class="w-5 h-5" fill="none" stroke="currentColor" viewbox="0 0 24 24">
+<path d="M10 19l-7-7m0 0l7-7m-7 7h18" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path>
+</svg>
+</a>
+<h1 class="text-base font-semibold text-slate-900 tracking-tight">Untitled Campaign</h1>
+</div>
+<!-- Center: 3-Step Tab Navigation -->
+<nav aria-label="Campaign Steps" class="flex items-center space-x-8 h-full" data-purpose="step-tabs">
+<button class="h-full inline-flex items-center px-1 border-b-2 border-transparent text-sm font-medium text-slate-500 hover:text-slate-800 hover:border-slate-300 transition-colors" type="button">
+          Leads
+        </button>
+<button class="h-full inline-flex items-center px-1 border-b-2 border-transparent text-sm font-medium text-slate-500 hover:text-slate-800 hover:border-slate-300 transition-colors" type="button">
+          Email
+        </button>
+<button aria-current="page" class="h-full inline-flex items-center px-1 border-b-2 border-brand-500 text-sm font-semibold text-brand-500 transition-colors" type="button">
+          Simulate
+        </button>
+</nav>
+<!-- Right: Primary Launch Campaign Button -->
+<div class="flex items-center">
+<button class="inline-flex items-center px-4 py-2 rounded-lg bg-brand-500 hover:bg-brand-600 text-white text-sm font-semibold shadow-sm transition-colors focus:outline-none focus:ring-2 focus:ring-brand-500 focus:ring-offset-2" type="button">
+<svg class="w-4 h-4 mr-2" fill="none" stroke="currentColor" viewbox="0 0 24 24">
+<path d="M13 10V3L4 14h7v7l9-11h-7z" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path>
+</svg>
+          Launch Campaign
+        </button>
+</div>
+</header>
+<!-- END: TopNavigationBar -->
+<!-- BEGIN: MainWorkspace -->
+<!-- Clean white/light-gray workspace for the "Simulate" step -->
+<main class="flex-1 p-8 flex items-center justify-center" data-purpose="leads-workspace">
+<div class="w-full max-w-lg bg-white rounded-xl border border-slate-200 shadow-sm p-8 sm:p-10 flex flex-col items-center text-center">
+<div class="w-14 h-14 rounded-full bg-brand-50 text-brand-500 flex items-center justify-center mb-6">
+<span class="material-symbols-outlined text-[28px]" style="font-variation-settings: 'FILL' 1;">auto_awesome</span>
+</div>
+<p class="text-base text-slate-600 leading-relaxed mb-8 max-w-md">
+      Try running a simulation with synthetic buyers similar to the lead list you have shared with us &amp; get feedback before launching your campaign.
+    </p>
+<button class="inline-flex items-center justify-center gap-2 bg-brand-500 hover:bg-brand-600 text-white text-sm font-semibold px-6 py-2.5 rounded-lg shadow-sm transition-colors focus:outline-none focus:ring-2 focus:ring-brand-500 focus:ring-offset-2 active:scale-95" id="simulate-btn" type="button">
+<span class="material-symbols-outlined text-[18px]">play_arrow</span>
+<span id="simulate-btn-label">Simulate</span>
+</button>
+</div>
+<script>
+  (() => {
+    const btn = document.getElementById('simulate-btn');
+    const label = document.getElementById('simulate-btn-label');
+    if (!btn || !label) return;
+
+    btn.addEventListener('click', () => {
+      if (btn.dataset.running === 'true') return;
+      btn.dataset.running = 'true';
+      label.textContent = 'Running Simulation...';
+      btn.classList.add('opacity-80', 'cursor-wait');
+
+      setTimeout(() => {
+        btn.dataset.running = 'false';
+        label.textContent = 'Simulate';
+        btn.classList.remove('opacity-80', 'cursor-wait');
+      }, 1800);
+    });
+  })();
+</script>
+</main>
+<!-- END: MainWorkspace -->
+</div>
+<!-- END: AppShell -->
+<script data-purpose="csv-upload-handler">
+    // Trigger hidden file input when the "Upload CSV" button is clicked
+    const uploadBtn = document.getElementById('upload-csv-btn');
+    const fileInput = document.getElementById('csv-file-input');
+    const fileNameDisplay = document.getElementById('file-name-display');
+
+    uploadBtn.addEventListener('click', () => {
+      fileInput.click();
+    });
+
+    fileInput.addEventListener('change', (event) => {
+      const file = event.target.files[0];
+      if (file) {
+        fileNameDisplay.textContent = `Selected file: ${file.name}`;
+        fileNameDisplay.classList.remove('hidden');
+      }
+    });
+  </script>
+</body></html>

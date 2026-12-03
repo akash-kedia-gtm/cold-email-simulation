@@ -1,0 +1,273 @@
+<!DOCTYPE html>
+
+<html lang="en"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>Untitled Campaign - Leads</title>
+<!-- Tailwind CSS v3 CDN with forms and container-queries plugins -->
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<script data-purpose="tailwind-config" id="tailwind-config">
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            brand: {
+              50: '#eff6ff',
+              100: '#dbeafe',
+              500: '#2563eb',
+              600: '#1d4ed8',
+              700: '#1e40af',
+            }
+          },
+          fontFamily: {
+            sans: ['Inter', 'system-ui', '-apple-system', 'BlinkMacSystemFont', 'Segoe UI', 'Roboto', 'sans-serif'],
+          }
+        }
+      }
+    }
+  </script>
+<style data-purpose="base-typography">
+    body {
+      font-family: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Roboto', sans-serif;
+      background-color: #f8fafc;
+      color: #0f172a;
+    }
+  </style>
+<meta content="web_standard" name="shell-type"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+</head>
+<body class="min-h-screen flex bg-slate-50 text-slate-900 antialiased">
+<!-- BEGIN: LeftSidebar -->
+<!-- Minimal icon navigation sidebar matching modern SaaS outreach layout -->
+<!-- END: LeftSidebar -->
+<!-- BEGIN: AppShell -->
+<!-- Main application wrapper containing Top Navigation Bar and Workspace -->
+<div class="flex-1 flex flex-col min-w-0">
+<!-- BEGIN: TopNavigationBar -->
+<header class="h-16 bg-white border-b border-slate-200 px-6 flex items-center justify-between shrink-0" data-purpose="top-navigation-bar">
+<!-- Left: Back Arrow and Campaign Title -->
+<div class="flex items-center space-x-3">
+<a aria-label="Back to campaigns" class="p-1.5 rounded-lg text-slate-500 hover:text-slate-800 hover:bg-slate-100 transition-colors" href="#">
+<svg class="w-5 h-5" fill="none" stroke="currentColor" viewbox="0 0 24 24">
+<path d="M10 19l-7-7m0 0l7-7m-7 7h18" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path>
+</svg>
+</a>
+<h1 class="text-base font-semibold text-slate-900 tracking-tight">Untitled Campaign</h1>
+</div>
+<!-- Center: 3-Step Tab Navigation -->
+<nav aria-label="Campaign Steps" class="flex items-center space-x-8 h-full" data-purpose="step-tabs">
+<button class="h-full inline-flex items-center px-1 border-b-2 border-transparent text-sm font-medium text-slate-500 hover:text-slate-800 hover:border-slate-300 transition-colors" type="button">
+          Leads
+        </button>
+<button class="h-full inline-flex items-center px-1 border-b-2 border-transparent text-sm font-medium text-slate-500 hover:text-slate-800 hover:border-slate-300 transition-colors" type="button">
+          Email
+        </button>
+<button aria-current="page" class="h-full inline-flex items-center px-1 border-b-2 border-brand-500 text-sm font-semibold text-brand-500 transition-colors" type="button">
+          Simulate
+        </button>
+</nav>
+<!-- Right: Primary Launch Campaign Button -->
+<div class="flex items-center">
+<button class="inline-flex items-center px-4 py-2 rounded-lg bg-brand-500 hover:bg-brand-600 text-white text-sm font-semibold shadow-sm transition-colors focus:outline-none focus:ring-2 focus:ring-brand-500 focus:ring-offset-2" type="button">
+<svg class="w-4 h-4 mr-2" fill="none" stroke="currentColor" viewbox="0 0 24 24">
+<path d="M13 10V3L4 14h7v7l9-11h-7z" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path>
+</svg>
+          Launch Campaign
+        </button>
+</div>
+</header>
+<!-- END: TopNavigationBar -->
+<!-- BEGIN: MainWorkspace -->
+<!-- Clean white/light-gray workspace for the "Simulate" step -->
+<main class="flex-1 p-8 flex items-start justify-center" data-purpose="leads-workspace">
+<div class="w-full max-w-[840px] mx-auto flex flex-col gap-6">
+<!-- Top Row: 4-Column Stat Cards -->
+<div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+<!-- Open Rate -->
+<div class="bg-white border border-slate-200 rounded-lg p-5 shadow-sm flex flex-col justify-between gap-3">
+<div class="flex items-center justify-between">
+<span class="text-xs font-semibold uppercase tracking-wider text-slate-500">Open Rate</span>
+<span class="material-symbols-outlined text-brand-500 text-[18px]">mark_email_read</span>
+</div>
+<div class="flex items-baseline justify-between gap-2">
+<span class="text-2xl font-bold text-slate-900 tracking-tight" id="stat-open-rate">64.2%</span>
+<span class="text-xs font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200/60 px-2 py-0.5 rounded-full">+4.1%</span>
+</div>
+<div class="w-full h-1.5 bg-slate-100 rounded-full overflow-hidden">
+<div class="h-full bg-brand-500 rounded-full transition-all duration-500" id="bar-open-rate" style="width: 64.2%"></div>
+</div>
+</div>
+<!-- Reply Rate -->
+<div class="bg-white border border-slate-200 rounded-lg p-5 shadow-sm flex flex-col justify-between gap-3">
+<div class="flex items-center justify-between">
+<span class="text-xs font-semibold uppercase tracking-wider text-slate-500">Reply Rate</span>
+<span class="material-symbols-outlined text-brand-500 text-[18px]">reply</span>
+</div>
+<div class="flex items-baseline justify-between gap-2">
+<span class="text-2xl font-bold text-slate-900 tracking-tight" id="stat-reply-rate">12.8%</span>
+<span class="text-xs font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200/60 px-2 py-0.5 rounded-full">+2.3%</span>
+</div>
+<div class="w-full h-1.5 bg-slate-100 rounded-full overflow-hidden">
+<div class="h-full bg-brand-500 rounded-full transition-all duration-500" id="bar-reply-rate" style="width: 32%"></div>
+</div>
+</div>
+<!-- Positive Replies -->
+<div class="bg-white border border-slate-200 rounded-lg p-5 shadow-sm flex flex-col justify-between gap-3">
+<div class="flex items-center justify-between">
+<span class="text-xs font-semibold uppercase tracking-wider text-slate-500">Positive Replies</span>
+<span class="material-symbols-outlined text-brand-500 text-[18px]">thumb_up</span>
+</div>
+<div class="flex items-baseline justify-between gap-2">
+<span class="text-2xl font-bold text-slate-900 tracking-tight" id="stat-positive-rate">8.4%</span>
+<span class="text-xs font-semibold text-brand-700 bg-brand-50 border border-brand-200/60 px-2 py-0.5 rounded-full">High</span>
+</div>
+<div class="w-full h-1.5 bg-slate-100 rounded-full overflow-hidden">
+<div class="h-full bg-brand-600 rounded-full transition-all duration-500" id="bar-positive-rate" style="width: 42%"></div>
+</div>
+</div>
+<!-- Negative Replies -->
+<div class="bg-white border border-slate-200 rounded-lg p-5 shadow-sm flex flex-col justify-between gap-3">
+<div class="flex items-center justify-between">
+<span class="text-xs font-semibold uppercase tracking-wider text-slate-500">Negative Replies</span>
+<span class="material-symbols-outlined text-rose-500 text-[18px]">thumb_down</span>
+</div>
+<div class="flex items-baseline justify-between gap-2">
+<span class="text-2xl font-bold text-slate-900 tracking-tight" id="stat-negative-rate">1.9%</span>
+<span class="text-xs font-semibold text-rose-700 bg-rose-50 border border-rose-200/60 px-2 py-0.5 rounded-full">Low</span>
+</div>
+<div class="w-full h-1.5 bg-slate-100 rounded-full overflow-hidden">
+<div class="h-full bg-rose-500 rounded-full transition-all duration-500" id="bar-negative-rate" style="width: 9.5%"></div>
+</div>
+</div>
+</div>
+<!-- Recommendation Banner -->
+<div class="bg-indigo-50/70 border border-indigo-100 rounded-lg px-5 py-3.5 flex items-center gap-3.5">
+<div class="w-8 h-8 rounded-lg bg-brand-100 text-brand-600 flex items-center justify-center shrink-0">
+<span class="material-symbols-outlined text-[18px]" style="font-variation-settings: 'FILL' 1;">auto_awesome</span>
+</div>
+<p class="text-sm font-medium text-slate-800">
+        To improve the chances of reply rate &amp; positive reply, try this email instead.
+      </p>
+</div>
+<!-- Editable Email Copy Card -->
+<div class="bg-white border border-slate-200 rounded-lg shadow-sm overflow-hidden flex flex-col">
+<div class="bg-slate-50/80 border-b border-slate-200 px-5 py-3 flex items-center justify-between">
+<div class="flex items-center gap-2">
+<span class="material-symbols-outlined text-slate-500 text-[18px]">edit_note</span>
+<span class="text-xs font-semibold uppercase tracking-wider text-slate-600">Suggested Email Copy</span>
+</div>
+<span class="text-xs font-medium text-slate-500" id="word-count">65 words</span>
+</div>
+<div class="p-5 flex flex-col gap-4">
+<div class="flex flex-col gap-1.5">
+<label class="text-xs font-semibold uppercase tracking-wider text-slate-500" for="sim-subject">Subject Line</label>
+<input class="w-full bg-slate-50/60 hover:bg-slate-50 focus:bg-white border border-slate-200 focus:border-brand-500 rounded-lg px-3.5 py-2.5 text-sm font-medium text-slate-900 focus:outline-none focus:ring-2 focus:ring-brand-500/20 transition-colors" id="sim-subject" type="text" value="Quick question about {{companyName}}'s sales ops"/>
+</div>
+<div class="flex flex-col gap-1.5">
+<label class="text-xs font-semibold uppercase tracking-wider text-slate-500" for="sim-body">Email Body</label>
+<textarea class="w-full bg-slate-50/60 hover:bg-slate-50 focus:bg-white border border-slate-200 focus:border-brand-500 rounded-lg p-3.5 text-sm text-slate-800 leading-relaxed resize-y focus:outline-none focus:ring-2 focus:ring-brand-500/20 transition-colors" id="sim-body" rows="8">Hi {{firstName}},
+
+Noticed {{companyName}} is scaling the outbound team this quarter. Most VP Sales I speak with tell me their reps spend 4+ hours a week manually researching accounts before sending a single email.
+
+We helped a similar B2B team cut prep time by 60% while lifting positive replies to 8.4%.
+
+Worth a 10-minute chat Thursday to see if this fits your workflow?
+
+Best,
+Alex</textarea>
+</div>
+</div>
+</div>
+<!-- Bottom Right Action Button -->
+<div class="flex items-center justify-end gap-4">
+<span class="text-xs font-medium text-slate-500 opacity-0 transition-opacity duration-300" id="sim-status">
+        Simulation updated with latest copy
+      </span>
+<button class="inline-flex items-center gap-2 bg-white hover:bg-slate-50 text-slate-700 border border-slate-300 font-semibold text-sm px-4 py-2.5 rounded-lg shadow-sm transition-all duration-150 active:scale-[0.98] focus:outline-none focus:ring-2 focus:ring-brand-500 focus:ring-offset-2" id="simulate-again-btn" type="button">
+<span class="material-symbols-outlined text-[18px] text-slate-500" id="simulate-icon">refresh</span>
+<span id="simulate-btn-text">Simulate Again</span>
+</button>
+</div>
+</div>
+<script>
+  (function () {
+    const bodyEl = document.getElementById('sim-body');
+    const wordCountEl = document.getElementById('word-count');
+    const simBtn = document.getElementById('simulate-again-btn');
+    const simIcon = document.getElementById('simulate-icon');
+    const simBtnText = document.getElementById('simulate-btn-text');
+    const simStatus = document.getElementById('sim-status');
+
+    const openEl = document.getElementById('stat-open-rate');
+    const replyEl = document.getElementById('stat-reply-rate');
+    const posEl = document.getElementById('stat-positive-rate');
+    const negEl = document.getElementById('stat-negative-rate');
+
+    const openBar = document.getElementById('bar-open-rate');
+    const replyBar = document.getElementById('bar-reply-rate');
+    const posBar = document.getElementById('bar-positive-rate');
+    const negBar = document.getElementById('bar-negative-rate');
+
+    function updateWordCount() {
+      const text = bodyEl.value.trim();
+      const words = text ? text.split(/\s+/).length : 0;
+      wordCountEl.textContent = words + (words === 1 ? ' word' : ' words');
+    }
+
+    bodyEl.addEventListener('input', updateWordCount);
+    updateWordCount();
+
+    simBtn.addEventListener('click', function () {
+      simBtn.disabled = true;
+      simIcon.classList.add('animate-spin');
+      simBtnText.textContent = 'Simulating...';
+      simStatus.classList.add('opacity-0');
+
+      setTimeout(function () {
+        const openVal = (62 + Math.random() * 8).toFixed(1);
+        const replyVal = (12 + Math.random() * 4.5).toFixed(1);
+        const posVal = (8 + Math.random() * 3.2).toFixed(1);
+        const negVal = (1.2 + Math.random() * 1.1).toFixed(1);
+
+        openEl.textContent = openVal + '%';
+        replyEl.textContent = replyVal + '%';
+        posEl.textContent = posVal + '%';
+        negEl.textContent = negVal + '%';
+
+        openBar.style.width = openVal + '%';
+        replyBar.style.width = Math.min(100, parseFloat(replyVal) * 2.5) + '%';
+        posBar.style.width = Math.min(100, parseFloat(posVal) * 5) + '%';
+        negBar.style.width = Math.min(100, parseFloat(negVal) * 5) + '%';
+
+        simIcon.classList.remove('animate-spin');
+        simBtnText.textContent = 'Simulate Again';
+        simBtn.disabled = false;
+        simStatus.classList.remove('opacity-0');
+      }, 650);
+    });
+  })();
+</script></main>
+<!-- END: MainWorkspace -->
+</div>
+<!-- END: AppShell -->
+<script data-purpose="csv-upload-handler">
+    // Trigger hidden file input when the "Upload CSV" button is clicked
+    const uploadBtn = document.getElementById('upload-csv-btn');
+    const fileInput = document.getElementById('csv-file-input');
+    const fileNameDisplay = document.getElementById('file-name-display');
+
+    if (uploadBtn && fileInput && fileNameDisplay) {
+      uploadBtn.addEventListener('click', () => {
+        fileInput.click();
+      });
+
+      fileInput.addEventListener('change', (event) => {
+        const file = event.target.files[0];
+        if (file) {
+          fileNameDisplay.textContent = `Selected file: ${file.name}`;
+          fileNameDisplay.classList.remove('hidden');
+        }
+      });
+    }
+  </script>
+</body></html>
