@@ -19,6 +19,8 @@ import type {Campaign, CampaignStatus, CampaignType} from '../types/campaign';
 
 interface CampaignsDashboardProps {
   campaigns: Campaign[];
+  creating: boolean;
+  creationError: string | null;
   onCreateCampaign: (type?: CampaignType) => void;
   onOpenCampaign: (id: string) => void;
   onDeleteCampaigns: (ids: string[]) => void;
@@ -32,6 +34,8 @@ type OpenDropdown = 'type' | 'status' | 'tag' | null;
 
 export const CampaignsDashboard: React.FC<CampaignsDashboardProps> = ({
   campaigns,
+  creating,
+  creationError,
   onCreateCampaign,
   onOpenCampaign,
   onDeleteCampaigns,
@@ -255,6 +259,7 @@ export const CampaignsDashboard: React.FC<CampaignsDashboardProps> = ({
         </header>
 
         {/* Action Row */}
+        {creationError && <p role="alert" className="mb-3 text-sm text-rose-700">{creationError}</p>}
         <section className="flex flex-wrap items-center justify-between gap-3 mb-5">
           <div className="flex items-center gap-3">
             <button
@@ -271,11 +276,12 @@ export const CampaignsDashboard: React.FC<CampaignsDashboardProps> = ({
 
             <button
               type="button"
+              disabled={creating}
               onClick={() => onCreateCampaign('Email Sequence')}
               className="flex h-10 items-center gap-2 rounded-lg bg-[#007BFF] px-4 text-sm font-medium text-white shadow-sm hover:bg-blue-600 transition-colors whitespace-nowrap shrink-0"
             >
               <Plus className="h-4 w-4 stroke-[2.25]" />
-              <span>Create New</span>
+              <span>{creating ? 'Creating…' : 'Create New'}</span>
             </button>
           </div>
 
@@ -368,11 +374,12 @@ export const CampaignsDashboard: React.FC<CampaignsDashboardProps> = ({
               <div className="mt-6 flex items-center gap-3">
                 <button
                   type="button"
+                  disabled={creating}
                   onClick={() => onCreateCampaign('Email Sequence')}
                   className="flex h-10 items-center gap-2 rounded-lg bg-[#007BFF] px-4 text-sm font-medium text-white shadow-sm hover:bg-blue-600 transition-colors whitespace-nowrap shrink-0"
                 >
                   <Plus className="h-4 w-4 stroke-[2.25]" />
-                  <span>Create New</span>
+                  <span>{creating ? 'Creating…' : 'Create New'}</span>
                 </button>
               </div>
             </div>
@@ -558,7 +565,7 @@ export const CampaignsDashboard: React.FC<CampaignsDashboardProps> = ({
                   min={5}
                   max={1000}
                   value={draftLimit}
-                  onChange={(e) => setDraftLimit(Math.max(5, Number(e.target.value) || 50))}
+                  onChange={(e) => setDraftLimit(Math.min(1000, Math.max(5, Math.trunc(Number(e.target.value)) || 50)))}
                   className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-900 tabular-nums focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
                 />
                 <p className="mt-1 text-xs text-slate-500">

@@ -66,6 +66,7 @@ export interface CampaignSettings {
 }
 
 export interface Campaign {
+  userId?: string;
   id: string;
   name: string;
   type: CampaignType;

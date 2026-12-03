@@ -1,12 +1,14 @@
-import {useEffect, useState} from 'react';
+import {useEffect, useRef, useState} from 'react';
 import {CheckCircle2, Rocket, X, PauseCircle} from 'lucide-react';
 import type {Campaign, CampaignTab, CampaignType} from './types/campaign';
-import {createNewCampaign, loadCampaigns, saveCampaigns} from './utils/storage';
+import {loadCampaigns, saveCampaigns} from './utils/storage';
 import {CampaignsDashboard} from './components/CampaignsDashboard';
 import {CampaignBuilderHeader} from './components/CampaignBuilderHeader';
 import {LeadsStep} from './components/LeadsStep';
 import {EmailStep} from './components/EmailStep';
 import {SimulateStep} from './components/SimulateStep';
+
+import {persistNewCampaign} from './utils/createCampaign';
 
 export default function App() {
   const [campaigns, setCampaigns] = useState<Campaign[]>(() => loadCampaigns());
@@ -37,12 +39,26 @@ export default function App() {
     );
   };
 
-  const handleCreateCampaign = (type: CampaignType = 'Email Sequence') => {
-    const newCamp = createNewCampaign(type);
-    newCamp.settings.dailyLimit = defaultDailyLimit;
-    setCampaigns((prev) => [newCamp, ...prev]);
-    setActiveCampaignId(newCamp.id);
-    setActiveTab('leads');
+  const createPending = useRef(false);
+  const [creating, setCreating] = useState(false);
+  const [creationError, setCreationError] = useState<string | null>(null);
+
+  const handleCreateCampaign = async (type: CampaignType = 'Email Sequence') => {
+    if (createPending.current) return;
+    createPending.current = true;
+    setCreating(true);
+    setCreationError(null);
+    try {
+      const campaign = await persistNewCampaign(type, defaultDailyLimit);
+      setCampaigns((prev) => [campaign, ...prev.filter((c) => c.id !== campaign.id)]);
+      setActiveCampaignId(campaign.id);
+      setActiveTab('leads');
+    } catch (error) {
+      setCreationError(error instanceof Error ? error.message : 'Could not save the campaign. Please retry.');
+    } finally {
+      createPending.current = false;
+      setCreating(false);
+    }
   };
 
   const handleDeleteCampaigns = (ids: string[]) => {
@@ -89,6 +105,8 @@ export default function App() {
       <>
         <CampaignsDashboard
           campaigns={campaigns}
+          creating={creating}
+          creationError={creationError}
           onCreateCampaign={handleCreateCampaign}
           onOpenCampaign={(id) => {
             setActiveCampaignId(id);

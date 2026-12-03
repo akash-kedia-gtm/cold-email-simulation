@@ -21,13 +21,12 @@ export function saveCampaigns(campaigns: Campaign[]): void {
   }
 }
 
-export function createNewCampaign(type: CampaignType = 'Email Sequence'): Campaign {
-  const now = new Date().toISOString();
+export function createNewCampaign(type: CampaignType, id: string, now: string): Campaign {
   const variantId = `var_${Date.now()}_a`;
   const stepId = `step_${Date.now()}_1`;
 
   return {
-    id: `camp_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+    id,
     name: 'Untitled Campaign',
     type,
     status: 'Draft',
