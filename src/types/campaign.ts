@@ -6,6 +6,7 @@ export type CampaignType = 'Email Sequence' | 'Automated Outreach';
 export type LeadStatus = 'default' | 'interested' | 'unsubscribed' | 'negative';
 
 export interface Lead {
+  csvValues?: Record<string,string>;
   id: string;
   firstName: string;
   lastName: string;
@@ -67,6 +68,7 @@ export interface CampaignSettings {
 
 export interface Campaign {
   userId?: string;
+  savedLeadCount?: number;
   id: string;
   name: string;
   type: CampaignType;

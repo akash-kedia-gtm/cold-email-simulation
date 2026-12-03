@@ -12,10 +12,6 @@ import {
   CheckCircle2,
   Sparkles,
   ChevronDown,
-  User,
-  Briefcase,
-  Building2,
-  MapPin,
   Pencil,
   Trash2,
   Download,
@@ -23,32 +19,38 @@ import {
   AlertCircle,
 } from 'lucide-react';
 import type {Lead, LeadStatus} from '../types/campaign';
-import {parseLeadsCsv, leadsToCsv} from '../utils/csv';
+import {leadsToCsv} from '../utils/csv';
 import {SAMPLE_LEADS} from '../data/sampleLeads';
 
+import {cellValue, displayLabel, encodeLeadCsv, legacyFields, legacyValue, type CsvColumn} from '../utils/uploadedLeads';
+
+function gridValue(row: Lead, key: string) {
+  return row.csvValues ? cellValue(row,key) : legacyValue(row,key);
+}
+
 interface LeadsStepProps {
+  columns: CsvColumn[];
+  busy: boolean;
+  onImport: (file: File) => Promise<void>;
   leads: Lead[];
   onUpdateLeads: (leads: Lead[]) => void;
 }
 
-type SortField = 'order' | 'firstName' | 'lastName' | 'jobTitle' | 'company' | 'location';
+type SortField = string | null;
 type LeadFilter = 'all' | 'verified' | 'interested' | 'unsubscribed' | 'negative';
 
-export const LeadsStep: React.FC<LeadsStepProps> = ({leads, onUpdateLeads}) => {
+export const LeadsStep: React.FC<LeadsStepProps> = ({leads, columns, busy, onImport, onUpdateLeads}) => {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const splitMenuRef = useRef<HTMLDivElement>(null);
   const filterMenuRef = useRef<HTMLDivElement>(null);
   const sortMenuRef = useRef<HTMLDivElement>(null);
 
   const [isDragging, setIsDragging] = useState(false);
-  const [isProcessing, setIsProcessing] = useState(false);
-  const [processingMessage, setProcessingMessage] = useState(
-    'We are validating emails and importing your CSV. This will only take a moment.',
-  );
   const [uploadError, setUploadError] = useState<string | null>(null);
+  const [pageIndex, setPageIndex] = useState(0);
   const [searchQuery, setSearchQuery] = useState('');
   const [activeFilter, setActiveFilter] = useState<LeadFilter>('all');
-  const [sortField, setSortField] = useState<SortField>('order');
+  const [sortField, setSortField] = useState<SortField>(null);
   const [sortAsc, setSortAsc] = useState(true);
 
   const [filterMenuOpen, setFilterMenuOpen] = useState(false);
@@ -66,10 +68,6 @@ export const LeadsStep: React.FC<LeadsStepProps> = ({leads, onUpdateLeads}) => {
     company: '',
     location: '',
   });
-
-  const [actionNotice, setActionNotice] = useState<{type: 'success' | 'error'; text: string} | null>(
-    null,
-  );
 
   useEffect(() => {
     setSelectedLeadIds((prev) => prev.filter((id) => leads.some((l) => l.id === id)));
@@ -110,73 +108,41 @@ export const LeadsStep: React.FC<LeadsStepProps> = ({leads, onUpdateLeads}) => {
       if (activeFilter === 'negative' && l.status !== 'negative') return false;
 
       if (!q) return true;
-      return (
-        l.firstName.toLowerCase().includes(q) ||
-        l.lastName.toLowerCase().includes(q) ||
-        l.email.toLowerCase().includes(q) ||
-        l.jobTitle.toLowerCase().includes(q) ||
-        l.company.toLowerCase().includes(q) ||
-        l.location.toLowerCase().includes(q)
-      );
+      return columns.some(c => gridValue(l,c.key).toLowerCase().includes(q));
     });
 
-    if (sortField === 'order') {
+    if (sortField === null) {
       return sortAsc ? list : [...list].reverse();
     }
 
     return [...list].sort((a, b) => {
-      const av = (a[sortField] || '').toLowerCase();
-      const bv = (b[sortField] || '').toLowerCase();
+      const av = gridValue(a,sortField).toLowerCase();
+      const bv = gridValue(b,sortField).toLowerCase();
       const cmp = av.localeCompare(bv);
       return sortAsc ? cmp : -cmp;
     });
-  }, [leads, searchQuery, activeFilter, sortField, sortAsc]);
+  }, [leads, columns, searchQuery, activeFilter, sortField, sortAsc]);
 
-  const handleFiles = async (file: File | undefined, append = false) => {
+  const pageCount = Math.max(1,Math.ceil(filteredAndSortedLeads.length / 100));
+  const page = Math.min(pageIndex,pageCount-1);
+  const pageRows = filteredAndSortedLeads.slice(page * 100, (page + 1) * 100);
+  useEffect(() => { setPageIndex(0); }, [searchQuery, activeFilter, sortField, sortAsc]);
+
+  const handleFiles = async (file?: File) => {
     if (!file) return;
     setUploadError(null);
-    setActionNotice(null);
-
     if (!file.name.toLowerCase().endsWith('.csv') && file.type !== 'text/csv') {
-      setUploadError('Please upload a valid .csv file.');
+      setUploadError('Please choose a CSV file.');
       return;
     }
-
-    const text = await file.text();
-    const result = parseLeadsCsv(text);
-    if (result.error) {
-      setUploadError(result.error);
-      return;
-    }
-
-    setProcessingMessage('We are validating emails and importing your CSV. This will only take a moment.');
-    setIsProcessing(true);
-
-    setTimeout(() => {
-      const nextLeads = append ? [...leads, ...result.leads] : result.leads;
-      onUpdateLeads(nextLeads);
-      setIsProcessing(false);
-      setActionNotice({
-        type: 'success',
-        text: `Imported ${result.leads.length} ${result.leads.length === 1 ? 'lead' : 'leads'} from ${file.name}.`,
-      });
-    }, 950);
+    await onImport(file);
   };
 
-  const handleLoadSampleLeads = () => {
-    setUploadError(null);
-    setActionNotice(null);
-    setProcessingMessage('Loading 29 sample B2B revenue operations leads...');
-    setIsProcessing(true);
-
-    setTimeout(() => {
-      onUpdateLeads(SAMPLE_LEADS.map((l) => ({...l, id: `${l.id}_${Date.now()}`})));
-      setIsProcessing(false);
-    }, 850);
-  };
+  const handleLoadSampleLeads = () =>
+    handleFiles(new File([leadsToCsv(SAMPLE_LEADS)], 'sample-leads.csv', {type: 'text/csv'}));
 
   const handleDownloadCsv = () => {
-    const csv = leadsToCsv(leads);
+    const csv = encodeLeadCsv(columns,leads);
     const blob = new Blob([csv], {type: 'text/csv;charset=utf-8;'});
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
@@ -236,7 +202,7 @@ export const LeadsStep: React.FC<LeadsStepProps> = ({leads, onUpdateLeads}) => {
       status: 'default',
       verified: false,
     };
-    onUpdateLeads([...leads, created]);
+    void handleFiles(new File([leadsToCsv([created])], 'manual-lead.csv', {type:'text/csv'}));
     setManualDraft({
       firstName: '',
       lastName: '',
@@ -257,14 +223,14 @@ export const LeadsStep: React.FC<LeadsStepProps> = ({leads, onUpdateLeads}) => {
       className="hidden"
       onChange={(e) => {
         const file = e.target.files?.[0];
-        void handleFiles(file, leads.length > 0);
+        void handleFiles(file);
         e.target.value = '';
       }}
     />
   );
 
   // Processing state
-  if (isProcessing) {
+  if (busy) {
     return (
       <main className="flex-1 p-4 sm:p-8 flex items-center justify-center bg-slate-50">
         {hiddenInput}
@@ -281,7 +247,7 @@ export const LeadsStep: React.FC<LeadsStepProps> = ({leads, onUpdateLeads}) => {
             <h2 id="leads-processing-heading" className="text-lg font-semibold text-slate-900">
               Processing your leads...
             </h2>
-            <p className="text-sm text-slate-500 mt-2 max-w-sm">{processingMessage}</p>
+            <p className="text-sm text-slate-500 mt-2 max-w-sm">Saving or fetching campaign leads…</p>
           </div>
         </section>
       </main>
@@ -289,7 +255,7 @@ export const LeadsStep: React.FC<LeadsStepProps> = ({leads, onUpdateLeads}) => {
   }
 
   // Empty Upload Dropzone State
-  if (leads.length === 0) {
+  if (leads.length === 0 && columns.length === 0) {
     return (
       <main className="flex-1 p-4 sm:p-8 flex items-center justify-center bg-slate-50">
         {hiddenInput}
@@ -316,7 +282,7 @@ export const LeadsStep: React.FC<LeadsStepProps> = ({leads, onUpdateLeads}) => {
               e.preventDefault();
               setIsDragging(false);
               const file = e.dataTransfer.files?.[0];
-              void handleFiles(file, false);
+              void handleFiles(file);
             }}
             className={`rounded-xl border-2 border-dashed transition-colors px-6 py-14 flex flex-col items-center justify-center text-center ${
               isDragging
@@ -332,7 +298,7 @@ export const LeadsStep: React.FC<LeadsStepProps> = ({leads, onUpdateLeads}) => {
               Drag and drop your CSV file here
             </h3>
             <p className="text-sm text-slate-500 mt-1 mb-6 max-w-sm">
-              Make sure your file includes an email column. Supported format:{' '}
+              Your CSV headers become the table columns. Supported format:{' '}
               <span className="font-medium text-slate-700">.csv</span>
             </p>
 
@@ -390,6 +356,7 @@ export const LeadsStep: React.FC<LeadsStepProps> = ({leads, onUpdateLeads}) => {
       <main className="px-4 sm:px-6 py-4 sm:py-5 max-w-[1600px] w-full mx-auto flex flex-col gap-4">
         {hiddenInput}
 
+        {uploadError && <p role="alert" className="text-sm text-rose-700">{uploadError}</p>}
         {/* Leads Toolbar */}
         <section className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-2.5 flex-1 min-w-0">
@@ -458,7 +425,7 @@ export const LeadsStep: React.FC<LeadsStepProps> = ({leads, onUpdateLeads}) => {
               title="Sort leads"
               onClick={() => setSortMenuOpen((v) => !v)}
               className={`p-2.5 border rounded-lg transition-colors ${
-                sortField !== 'order'
+                sortField !== null
                   ? 'bg-blue-50 border-blue-200 text-blue-700'
                   : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50 hover:text-slate-900'
               }`}
@@ -467,18 +434,9 @@ export const LeadsStep: React.FC<LeadsStepProps> = ({leads, onUpdateLeads}) => {
             </button>
             {sortMenuOpen && (
               <div className="absolute left-0 mt-1.5 w-48 rounded-lg border border-slate-200 bg-white shadow-lg py-1 z-30">
-                {(
-                  [
-                    {id: 'order', label: 'Import order'},
-                    {id: 'firstName', label: 'First name'},
-                    {id: 'lastName', label: 'Last name'},
-                    {id: 'jobTitle', label: 'Job title'},
-                    {id: 'company', label: 'Company'},
-                    {id: 'location', label: 'Location'},
-                  ] as const
-                ).map((opt) => (
+                {[{id:null,label:'Import order'}, ...columns.map(c => ({id:c.key,label:displayLabel(c)}))].map((opt) => (
                   <button
-                    key={opt.id}
+                    key={JSON.stringify(opt.id)}
                     type="button"
                     onClick={() => {
                       toggleHeaderSort(opt.id);
@@ -642,26 +600,6 @@ export const LeadsStep: React.FC<LeadsStepProps> = ({leads, onUpdateLeads}) => {
         </div>
       </section>
 
-      {/* Action feedback or bulk selection bar */}
-      {actionNotice && (
-        <div
-          className={`flex items-center justify-between rounded-lg border px-4 py-2.5 text-sm ${
-            actionNotice.type === 'error'
-              ? 'border-rose-200 bg-rose-50 text-rose-800'
-              : 'border-blue-200 bg-blue-50/70 text-slate-800'
-          }`}
-        >
-          <span>{actionNotice.text}</span>
-          <button
-            type="button"
-            onClick={() => setActionNotice(null)}
-            className="text-slate-400 hover:text-slate-700"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
-      )}
-
       {selectedLeadIds.length > 0 && (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-blue-200 bg-blue-50/60 px-4 py-2 text-sm">
           <span className="font-medium text-slate-800 tabular-nums">
@@ -721,77 +659,20 @@ export const LeadsStep: React.FC<LeadsStepProps> = ({leads, onUpdateLeads}) => {
                     className="w-4 h-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500 cursor-pointer"
                   />
                 </th>
-                <th className="px-3 sm:px-4 py-3 border-r border-slate-200 min-w-[110px] lg:min-w-[145px]">
-                  <button
-                    type="button"
-                    onClick={() => toggleHeaderSort('firstName')}
-                    className="w-full flex items-center justify-between gap-2 text-left hover:text-slate-800"
-                  >
-                    <div className="flex items-center gap-1.5">
-                      <User className="w-3.5 h-3.5 text-slate-400" />
-                      <span>FIRST NAME</span>
-                    </div>
-                    {renderSortIcon('firstName')}
-                  </button>
-                </th>
-                <th className="px-3 sm:px-4 py-3 border-r border-slate-200 min-w-[110px] lg:min-w-[140px]">
-                  <button
-                    type="button"
-                    onClick={() => toggleHeaderSort('lastName')}
-                    className="w-full flex items-center justify-between gap-2 text-left hover:text-slate-800"
-                  >
-                    <div className="flex items-center gap-1.5">
-                      <User className="w-3.5 h-3.5 text-slate-400" />
-                      <span>LAST NAME</span>
-                    </div>
-                    {renderSortIcon('lastName')}
-                  </button>
-                </th>
-                <th className="px-3 sm:px-4 py-3 border-r border-slate-200 min-w-[160px] lg:min-w-[200px]">
-                  <button
-                    type="button"
-                    onClick={() => toggleHeaderSort('jobTitle')}
-                    className="w-full flex items-center justify-between gap-2 text-left hover:text-slate-800"
-                  >
-                    <div className="flex items-center gap-1.5">
-                      <Briefcase className="w-3.5 h-3.5 text-slate-400" />
-                      <span>JOB TITLE</span>
-                    </div>
-                    {renderSortIcon('jobTitle')}
-                  </button>
-                </th>
-                <th className="px-3 sm:px-4 py-3 border-r border-slate-200 min-w-[130px] lg:min-w-[170px]">
-                  <button
-                    type="button"
-                    onClick={() => toggleHeaderSort('company')}
-                    className="w-full flex items-center justify-between gap-2 text-left hover:text-slate-800"
-                  >
-                    <div className="flex items-center gap-1.5">
-                      <Building2 className="w-3.5 h-3.5 text-slate-400" />
-                      <span>COMPANY</span>
-                    </div>
-                    {renderSortIcon('company')}
-                  </button>
-                </th>
-                <th className="px-3 sm:px-4 py-3 min-w-[140px] lg:min-w-[180px]">
-                  <button
-                    type="button"
-                    onClick={() => toggleHeaderSort('location')}
-                    className="w-full flex items-center justify-between gap-2 text-left hover:text-slate-800"
-                  >
-                    <div className="flex items-center gap-1.5">
-                      <MapPin className="w-3.5 h-3.5 text-slate-400" />
-                      <span>LOCATION</span>
-                    </div>
-                    {renderSortIcon('location')}
-                  </button>
-                </th>
+                {columns.map(col => (
+                  <th key={col.key} scope="col" className="px-4 py-3 border-r border-slate-200 min-w-[145px]">
+                    <button type="button" onClick={() => toggleHeaderSort(col.key)}
+                      className="w-full flex items-center justify-between gap-2 text-left hover:text-slate-800">
+                      <span className="normal-case">{displayLabel(col)}</span>{renderSortIcon(col.key)}
+                    </button>
+                  </th>
+                ))}
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-200 text-sm text-slate-800">
               {filteredAndSortedLeads.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="px-6 py-12 text-center text-sm text-slate-500">
+                  <td colSpan={columns.length + 1} className="px-6 py-12 text-center text-sm text-slate-500">
                     <div>No leads match your current search or filter.</div>
                     {(searchQuery.trim() || activeFilter !== 'all') && (
                       <button
@@ -808,7 +689,7 @@ export const LeadsStep: React.FC<LeadsStepProps> = ({leads, onUpdateLeads}) => {
                   </td>
                 </tr>
               ) : (
-                filteredAndSortedLeads.map((lead, idx) => {
+                pageRows.map((lead, idx) => {
                   const isSelected = selectedLeadIds.includes(lead.id);
                   return (
                     <tr
@@ -824,7 +705,7 @@ export const LeadsStep: React.FC<LeadsStepProps> = ({leads, onUpdateLeads}) => {
                               isSelected ? 'hidden' : 'group-hover:hidden'
                             } inline-block w-5`}
                           >
-                            {idx + 1}
+                            {page * 100 + idx + 1}
                           </span>
                           <div
                             className={`${
@@ -849,36 +730,10 @@ export const LeadsStep: React.FC<LeadsStepProps> = ({leads, onUpdateLeads}) => {
                           </div>
                         </div>
                       </td>
-                      <td className="px-4 py-3 border-r border-slate-200">
-                        <div className="flex items-center gap-1.5">
-                          <span>{lead.firstName}</span>
-                          {lead.verified && (
-                            <CheckCircle2
-                              className="w-3.5 h-3.5 text-emerald-600 shrink-0"
-                              aria-label="Verified"
-                            />
-                          )}
-                        </div>
-                      </td>
-                      <td className="px-4 py-3 border-r border-slate-200">{lead.lastName}</td>
-                      <td
-                        className="px-4 py-3 border-r border-slate-200 truncate max-w-[240px]"
-                        title={lead.jobTitle}
-                      >
-                        {lead.jobTitle || '—'}
-                      </td>
-                      <td
-                        className="px-4 py-3 border-r border-slate-200 truncate max-w-[200px]"
-                        title={lead.company}
-                      >
-                        {lead.company || '—'}
-                      </td>
-                      <td
-                        className="px-4 py-3 truncate max-w-[220px]"
-                        title={lead.location}
-                      >
-                        {lead.location || '—'}
-                      </td>
+                      {columns.map(col => (
+                        <td key={col.key} className="px-4 py-3 border-r border-slate-200 max-w-[280px] truncate"
+                          title={gridValue(lead,col.key)}>{gridValue(lead,col.key)}</td>
+                      ))}
                     </tr>
                   );
                 })
@@ -886,6 +741,11 @@ export const LeadsStep: React.FC<LeadsStepProps> = ({leads, onUpdateLeads}) => {
             </tbody>
           </table>
         </div>
+        {pageCount > 1 && <nav aria-label="Lead table pages" className="flex justify-end items-center gap-4 p-3 border-t text-sm">
+          <button type="button" disabled={!page} onClick={() => setPageIndex(page-1)}>Previous</button>
+          <span>Page {page+1} of {pageCount}</span>
+          <button type="button" disabled={page+1 >= pageCount} onClick={() => setPageIndex(page+1)}>Next</button>
+        </nav>}
       </section>
 
       {/* Edit Lead Modal */}
@@ -907,77 +767,21 @@ export const LeadsStep: React.FC<LeadsStepProps> = ({leads, onUpdateLeads}) => {
               </button>
             </div>
             <div className="p-5 space-y-4">
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-semibold uppercase tracking-wider text-slate-500 mb-1">
-                    First Name
+              <div className="max-h-[50vh] overflow-auto grid grid-cols-2 gap-3">
+                {columns.map(col => (
+                  <label key={col.key} className="text-xs font-semibold text-slate-500">
+                    {displayLabel(col)}
+                    <input value={gridValue(editingLead,col.key)} onChange={e => {
+                      if (editingLead.csvValues) {
+                        setEditingLead({...editingLead,csvValues:{...editingLead.csvValues,[col.key]:e.target.value}});
+                      } else {
+                        const field = (Object.keys(legacyFields) as (keyof typeof legacyFields)[])
+                          .find(f => legacyFields[f] === col.key);
+                        if (field) setEditingLead({...editingLead,[field]:e.target.value});
+                      }
+                    }} className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm" />
                   </label>
-                  <input
-                    type="text"
-                    value={editingLead.firstName}
-                    onChange={(e) => setEditingLead({...editingLead, firstName: e.target.value})}
-                    className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold uppercase tracking-wider text-slate-500 mb-1">
-                    Last Name
-                  </label>
-                  <input
-                    type="text"
-                    value={editingLead.lastName}
-                    onChange={(e) => setEditingLead({...editingLead, lastName: e.target.value})}
-                    className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
-                  />
-                </div>
-              </div>
-              <div>
-                <label className="block text-xs font-semibold uppercase tracking-wider text-slate-500 mb-1">
-                  Email
-                </label>
-                <input
-                  type="email"
-                  value={editingLead.email}
-                  onChange={(e) => setEditingLead({...editingLead, email: e.target.value})}
-                  className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
-                />
-              </div>
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-semibold uppercase tracking-wider text-slate-500 mb-1">
-                    Job Title
-                  </label>
-                  <input
-                    type="text"
-                    value={editingLead.jobTitle}
-                    onChange={(e) => setEditingLead({...editingLead, jobTitle: e.target.value})}
-                    className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold uppercase tracking-wider text-slate-500 mb-1">
-                    Company
-                  </label>
-                  <input
-                    type="text"
-                    value={editingLead.company}
-                    onChange={(e) => setEditingLead({...editingLead, company: e.target.value})}
-                    className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
-                  />
-                </div>
-              </div>
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-semibold uppercase tracking-wider text-slate-500 mb-1">
-                    Location
-                  </label>
-                  <input
-                    type="text"
-                    value={editingLead.location}
-                    onChange={(e) => setEditingLead({...editingLead, location: e.target.value})}
-                    className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
-                  />
-                </div>
+                ))}
                 <div>
                   <label className="block text-xs font-semibold uppercase tracking-wider text-slate-500 mb-1">
                     Lead Status

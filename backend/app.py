@@ -12,10 +12,7 @@ from uuid import UUID
 from wsgiref.simple_server import make_server
 
 
-class ApiError(Exception):
-    def __init__(self, status, message):
-        super().__init__(message)
-        self.status = status
+from .lead_import import ApiError, handle_leads
 
 
 def read_creation(environ):
@@ -40,7 +37,7 @@ def read_creation(environ):
     return body
 
 
-def database_request(method, params, row=None):
+def database_request(method, params, row=None, path="campaigns"):
     url = os.environ.get("SUPABASE_URL", "").rstrip("/")
     key = os.environ.get("SUPABASE_SECRET_KEY")
     if not url or not key:
@@ -49,26 +46,39 @@ def database_request(method, params, row=None):
     data = None
     if row is not None:
         data = json.dumps(row).encode()
-        headers.update({"Content-Type": "application/json",
-                        "Prefer": "resolution=ignore-duplicates,return=representation"})
-    request = Request(f"{url}/rest/v1/campaigns?{urlencode(params)}",
+        headers["Content-Type"] = "application/json"
+        if path == "campaigns":
+            headers["Prefer"] = "resolution=ignore-duplicates,return=representation"
+    request = Request(f"{url}/rest/v1/{path}?{urlencode(params)}",
                       data=data, method=method, headers=headers)
     try:
-        with urlopen(request, timeout=10) as response:
-            return json.load(response)
+        with urlopen(request, timeout=60) as response:
+            raw = response.read()
+            return json.loads(raw) if raw else None
     except HTTPError as exc:
+        if path.startswith("rpc/") and exc.code in (400, 404, 409, 422):
+            try:
+                detail = json.loads(exc.read())
+            except ValueError:
+                detail = {}
+            if detail.get("code") == f"PT{exc.code}":
+                raise ApiError(exc.code, detail["message"]) from None
         logging.warning("Campaign database returned HTTP %s", exc.code)
     except (URLError, TimeoutError, OSError, ValueError):
         logging.warning("Campaign database unavailable")
     raise ApiError(503, "Could not confirm the save. Please retry.")
 
 
-def create_campaign(environ):
+def guest_owner(environ):
     token = re.fullmatch(r"Bearer ([0-9a-f]{64})", environ.get("HTTP_AUTHORIZATION", ""))
     if not token:
         raise ApiError(401, "A browser guest session is required.")
     # The public user ID cannot be used as the guest's bearer credential.
-    user_id = str(UUID(bytes=hashlib.sha256(bytes.fromhex(token[1])).digest()[:16], version=4))
+    return str(UUID(bytes=hashlib.sha256(bytes.fromhex(token[1])).digest()[:16], version=4))
+
+
+def create_campaign(environ):
+    user_id = guest_owner(environ)
     body = read_creation(environ)
     row = dict(body, user_id=user_id,
                tags=["Automated", "Outbound"] if body["type"] == "Automated Outreach" else ["Outbound"])
@@ -84,18 +94,24 @@ def create_campaign(environ):
 
 def application(environ, start_response):
     try:
-        if environ["PATH_INFO"] != "/api/campaigns":
+        path = environ["PATH_INFO"]
+        match = re.fullmatch(r"/api/campaigns/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})/leads", path)
+        if match:
+            status, result = handle_leads(environ, match[1], guest_owner(environ),
+                lambda name, params: database_request("POST", {}, params, "rpc/" + name))
+        elif path == "/api/campaigns":
+            if environ["REQUEST_METHOD"] != "POST":
+                raise ApiError(405, "Use POST to create a campaign.")
+            status, result = create_campaign(environ)
+        else:
             raise ApiError(404, "Unknown route.")
-        if environ["REQUEST_METHOD"] != "POST":
-            raise ApiError(405, "Use POST to create a campaign.")
-        status, result = create_campaign(environ)
     except ApiError as exc:
         status, result = exc.status, {"error": str(exc)}
     data = json.dumps(result).encode()
     headers = [("Content-Type", "application/json"), ("Cache-Control", "no-store"),
                ("Content-Length", str(len(data)))]
     if status == 405:
-        headers.append(("Allow", "POST"))
+        headers.append(("Allow", "GET, POST, PATCH" if match else "POST"))
     start_response(f"{status} {HTTPStatus(status).phrase}", headers)
     return [data]
 

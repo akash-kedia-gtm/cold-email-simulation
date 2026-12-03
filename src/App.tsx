@@ -4,10 +4,11 @@ import type {Campaign, CampaignTab, CampaignType} from './types/campaign';
 import {loadCampaigns, saveCampaigns} from './utils/storage';
 import {CampaignsDashboard} from './components/CampaignsDashboard';
 import {CampaignBuilderHeader} from './components/CampaignBuilderHeader';
-import {LeadsStep} from './components/LeadsStep';
+import {CampaignLeads} from './components/CampaignLeads';
 import {EmailStep} from './components/EmailStep';
 import {SimulateStep} from './components/SimulateStep';
 
+import {changeLeads, encodeLeadCsv, fetchLeads, importLeads} from './utils/uploadedLeads';
 import {persistNewCampaign} from './utils/createCampaign';
 
 export default function App() {
@@ -68,12 +69,14 @@ export default function App() {
     }
   };
 
-  const handleDuplicateCampaign = (id: string) => {
+  const handleDuplicateCampaign = async (id: string) => {
     const source = campaigns.find((c) => c.id === id);
     if (!source) return;
     const now = new Date().toISOString();
     const copy: Campaign = {
       ...source,
+      savedLeadCount: 0,
+      leads: source.leads.filter(l => !l.csvValues),
       id: `camp_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
       name: `${source.name} (Copy)`,
       status: 'Draft',
@@ -81,6 +84,27 @@ export default function App() {
       updatedAt: now,
       launchedAt: undefined,
     };
+    if (source.userId && !source.id.startsWith('camp_')) {
+      try {
+        const saved = await fetchLeads(source.id);
+        if (saved.columns.length) {
+          const draft = await persistNewCampaign(source.type,source.settings.dailyLimit);
+          copy.id = draft.id;
+          copy.userId = draft.userId;
+          const file = new File([encodeLeadCsv(saved.columns,saved.leads)], 'copy.csv', {type:'text/csv'});
+          const imported = await importLeads(copy.id,file);
+          const withFlags = imported.leads.map((row,index) => ({
+            ...row, status:saved.leads[index].status, verified:saved.leads[index].verified,
+          }));
+          const final = await changeLeads(copy.id,imported.leads,withFlags);
+          copy.leads.push(...final.leads);
+          copy.savedLeadCount = final.leads.length;
+        }
+      } catch (error) {
+        setCreationError(error instanceof Error ? error.message : 'Could not copy campaign leads.');
+        return;
+      }
+    }
     setCampaigns((prev) => [copy, ...prev]);
     setToast(`Duplicated "${source.name}"`);
   };
@@ -144,9 +168,15 @@ export default function App() {
       />
 
       {activeTab === 'leads' && (
-        <LeadsStep
-          leads={activeCampaign.leads}
-          onUpdateLeads={(leads) => updateActiveCampaign((c) => ({...c, leads}))}
+        <CampaignLeads key={activeCampaign.id} campaign={activeCampaign}
+          onRows={(leads, promoted) => {
+            const sourceId = activeCampaign.id;
+            setCampaigns(prev => prev.map(c => c.id === sourceId ? {
+              ...c, id: promoted?.id ?? c.id, userId: promoted?.userId ?? c.userId,
+              leads, savedLeadCount: leads.filter(l => l.csvValues).length,
+            } : c));
+            if (promoted) setActiveCampaignId(id => id === sourceId ? promoted.id : id);
+          }}
         />
       )}
 

@@ -427,6 +427,7 @@ export const CampaignsDashboard: React.FC<CampaignsDashboardProps> = ({
                 </thead>
                 <tbody className="divide-y divide-slate-100 text-sm text-slate-800">
                   {filteredCampaigns.map((campaign) => {
+                    const leadCount = campaign.leads.filter(l => !l.csvValues).length + (campaign.savedLeadCount ?? 0);
                     const checked = selectedIds.includes(campaign.id);
                     const totalVariants = campaign.steps.reduce(
                       (sum, s) => sum + s.variants.length,
@@ -474,7 +475,7 @@ export const CampaignsDashboard: React.FC<CampaignsDashboardProps> = ({
                           </span>
                         </td>
                         <td className="border-r border-slate-100 px-4 py-3.5 text-slate-600 tabular-nums">
-                          {campaign.leads.length} {campaign.leads.length === 1 ? 'lead' : 'leads'} ·{' '}
+                          {leadCount} {leadCount === 1 ? 'lead' : 'leads'} ·{' '}
                           {campaign.steps.length} {campaign.steps.length === 1 ? 'step' : 'steps'} ·{' '}
                           {totalVariants} {totalVariants === 1 ? 'variant' : 'variants'}
                         </td>

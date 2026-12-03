@@ -4,7 +4,7 @@ import {createNewCampaign} from './storage';
 const guestKey = 'outreachlab_guest_token_v1';
 const pendingKey = 'outreachlab_pending_create_v1';
 
-async function getGuestToken() {
+export async function getGuestToken() {
   // Serialize first use across tabs so both get the same browser identity.
   return navigator.locks.request(guestKey, () => {
     const existing = localStorage.getItem(guestKey);

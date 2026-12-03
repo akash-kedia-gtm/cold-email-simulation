@@ -15,7 +15,7 @@ export function loadCampaigns(): Campaign[] {
 
 export function saveCampaigns(campaigns: Campaign[]): void {
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(campaigns));
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(campaigns.map(c => ({...c, leads: c.leads.filter(l => !l.csvValues)}))));
   } catch {
     // Ignore quota errors cleanly
   }
