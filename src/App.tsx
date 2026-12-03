@@ -6,6 +6,7 @@ import {CampaignsDashboard} from './components/CampaignsDashboard';
 import {CampaignBuilderHeader} from './components/CampaignBuilderHeader';
 import {CampaignLeads} from './components/CampaignLeads';
 import {EmailStep} from './components/EmailStep';
+import {saveEmailDraft} from './utils/saveEmailDraft';
 import {SimulateStep} from './components/SimulateStep';
 
 import {changeLeads, encodeLeadCsv, fetchLeads, importLeads} from './utils/uploadedLeads';
@@ -185,6 +186,16 @@ export default function App() {
           steps={activeCampaign.steps}
           leads={activeCampaign.leads}
           onUpdateSteps={(steps) => updateActiveCampaign((c) => ({...c, steps}))}
+          onSaveDraft={async (stepId, variant) => {
+            let campaignId = activeCampaign.id;
+            if (!activeCampaign.userId || campaignId.startsWith('camp_')) {
+              const saved = await persistNewCampaign(activeCampaign.type, activeCampaign.settings.dailyLimit);
+              updateActiveCampaign(c => ({...c, id: saved.id, userId: saved.userId}));
+              setActiveCampaignId(id => id === activeCampaign.id ? saved.id : id);
+              campaignId = saved.id;
+            }
+            await saveEmailDraft(campaignId, stepId, variant);
+          }}
           onSaveToast={(msg) => setToast(msg)}
         />
       )}

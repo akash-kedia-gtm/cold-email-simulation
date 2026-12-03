@@ -24,6 +24,7 @@ interface EmailStepProps {
   steps: EmailStepType[];
   leads: Lead[];
   onUpdateSteps: (steps: EmailStepType[]) => void;
+  onSaveDraft: (stepId: string, variant: EmailVariant) => Promise<void>;
   onSaveToast: (message: string) => void;
 }
 
@@ -40,6 +41,7 @@ export const EmailStep: React.FC<EmailStepProps> = ({
   leads,
   onUpdateSteps,
   onSaveToast,
+  onSaveDraft,
 }) => {
   const [activeStepIndex, setActiveStepIndex] = useState(0);
   const [previewDevice, setPreviewDevice] = useState<'desktop' | 'mobile'>('desktop');
@@ -68,6 +70,35 @@ export const EmailStep: React.FC<EmailStepProps> = ({
   const currentVariant =
     currentStep?.variants.find((v) => v.id === currentStep.activeVariantId) ||
     currentStep?.variants[0];
+
+  const pendingSave = useRef(false);
+  const [saving, setSaving] = useState(false);
+  const [notice, setNotice] = useState<{
+    variant: EmailVariant; stepId: string; error?: string;
+  } | null>(null);
+
+  useEffect(() => {
+    if (!notice || notice.error) return;
+    const timer = window.setTimeout(() => setNotice(null), 3200);
+    return () => window.clearTimeout(timer);
+  }, [notice]);
+
+  const save = async () => {
+    if (pendingSave.current) return;
+    pendingSave.current = true;
+    setSaving(true);
+    setNotice(null);
+    const target = {stepId: currentStep.id, variant: currentVariant};
+    try {
+      await onSaveDraft(target.stepId, target.variant);
+      setNotice(target);
+    } catch (error) {
+      setNotice({...target, error: error instanceof Error ? error.message : 'Save failed. Please retry.'});
+    } finally {
+      pendingSave.current = false;
+      setSaving(false);
+    }
+  };
 
   useEffect(() => {
     if (activeStepIndex >= steps.length) {
@@ -728,13 +759,25 @@ export const EmailStep: React.FC<EmailStepProps> = ({
           </div>
 
           {/* Right: Prominent Blue Save Button */}
-          <div className="flex items-center justify-end">
+          <div className="relative flex items-center justify-end">
+            {notice && notice.stepId === currentStep.id && notice.variant === currentVariant && (
+              <div role={notice.error ? 'alert' : 'status'}
+                className="absolute bottom-full right-0 mb-4 flex w-max max-w-[85vw] items-center gap-2 rounded-lg bg-slate-900 px-4 py-2.5 text-sm font-medium text-white shadow-lg">
+                {notice.error ? <span className="text-rose-300">!</span> :
+                  <Check className="h-4 w-4 shrink-0 rounded-full border border-emerald-400 text-emerald-400" />}
+                <span>{notice.error || 'Campaign email draft saved'}</span>
+                <button type="button" aria-label="Dismiss notification" onClick={() => setNotice(null)}>
+                  <X className="h-3.5 w-3.5 text-slate-400" />
+                </button>
+              </div>
+            )}
             <button
               type="button"
-              onClick={() => onSaveToast('Campaign email draft saved')}
-              className="bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold px-6 py-2.5 rounded-lg shadow-sm transition-colors whitespace-nowrap shrink-0"
+              disabled={saving}
+              onClick={save}
+              className="bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white text-sm font-semibold px-6 py-2.5 rounded-lg shadow-sm transition-colors whitespace-nowrap shrink-0"
             >
-              Save
+              {saving ? 'Saving…' : 'Save'}
             </button>
           </div>
         </div>

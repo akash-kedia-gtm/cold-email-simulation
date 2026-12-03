@@ -12,7 +12,7 @@ from uuid import UUID
 from wsgiref.simple_server import make_server
 
 
-from .lead_import import ApiError, handle_leads
+from .lead_import import ApiError, handle_leads, read_body
 
 
 def read_creation(environ):
@@ -92,11 +92,43 @@ def create_campaign(environ):
     raise ApiError(409, "Campaign ID already used for a different creation request.")
 
 
+def save_email_draft(environ, campaign_id):
+    owner = guest_owner(environ)
+    fields = {"step_id", "variant_id", "subject_line", "email_body"}
+    try:
+        draft = json.loads(read_body(environ, "application/json"))
+        if not isinstance(draft, dict) or set(draft) != fields:
+            raise ValueError
+        if any(not isinstance(value, str) or "\x00" in value for value in draft.values()):
+            raise ValueError
+        if not all(0 < len(draft[key]) <= 128 for key in ("step_id", "variant_id")):
+            raise ValueError
+    except (ValueError, UnicodeError):
+        raise ApiError(400, "Invalid email draft.") from None
+    receipt = database_request("POST", {}, {
+        "p_campaign": campaign_id, "p_owner": owner, "p_step": draft["step_id"],
+        "p_variant": draft["variant_id"], "p_subject": draft["subject_line"],
+        "p_body": draft["email_body"],
+    }, "rpc/save_email_draft")
+    expected = {"campaign_id": campaign_id, "step_id": draft["step_id"], "variant_id": draft["variant_id"]}
+    if (not isinstance(receipt, dict) or not receipt.get("updated_at")
+            or any(receipt.get(key) != value for key, value in expected.items())):
+        raise ApiError(503, "Could not confirm the draft save. Please retry.")
+    return 200, receipt
+
+
 def application(environ, start_response):
     try:
         path = environ["PATH_INFO"]
-        match = re.fullmatch(r"/api/campaigns/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})/leads", path)
-        if match:
+        allowed = "POST"
+        match = re.fullmatch(r"/api/campaigns/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})/(leads|email-sequence)", path)
+        if match and match[2] == "email-sequence":
+            allowed = "PUT"
+            if environ["REQUEST_METHOD"] != "PUT":
+                raise ApiError(405, "Use PUT to save an email draft.")
+            status, result = save_email_draft(environ, match[1])
+        elif match:
+            allowed = "GET, POST, PATCH"
             status, result = handle_leads(environ, match[1], guest_owner(environ),
                 lambda name, params: database_request("POST", {}, params, "rpc/" + name))
         elif path == "/api/campaigns":
@@ -111,7 +143,7 @@ def application(environ, start_response):
     headers = [("Content-Type", "application/json"), ("Cache-Control", "no-store"),
                ("Content-Length", str(len(data)))]
     if status == 405:
-        headers.append(("Allow", "GET, POST, PATCH" if match else "POST"))
+        headers.append(("Allow", allowed))
     start_response(f"{status} {HTTPStatus(status).phrase}", headers)
     return [data]
 
