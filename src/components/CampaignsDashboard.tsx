@@ -51,6 +51,10 @@ export const CampaignsDashboard: React.FC<CampaignsDashboardProps> = ({
   const filterBarRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
+    setSelectedIds((prev) => prev.filter((id) => campaigns.some((c) => c.id === id)));
+  }, [campaigns]);
+
+  useEffect(() => {
     const handleClickOutside = (e: MouseEvent) => {
       if (filterBarRef.current && !filterBarRef.current.contains(e.target as Node)) {
         setOpenDropdown(null);
@@ -497,7 +501,10 @@ export const CampaignsDashboard: React.FC<CampaignsDashboardProps> = ({
                               </button>
                               <button
                                 type="button"
-                                onClick={() => onDeleteCampaigns([campaign.id])}
+                                onClick={() => {
+                                  onDeleteCampaigns([campaign.id]);
+                                  setSelectedIds((prev) => prev.filter((id) => id !== campaign.id));
+                                }}
                                 title="Delete campaign"
                                 className="p-1.5 rounded-md text-slate-500 hover:text-rose-600 hover:bg-rose-50 transition-colors"
                               >

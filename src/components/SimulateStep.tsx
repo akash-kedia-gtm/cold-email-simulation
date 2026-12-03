@@ -213,8 +213,10 @@ export const SimulateStep: React.FC<SimulateStepProps> = ({
                 {simulation.openRate.toFixed(1)}%
               </span>
               <span
-                className={`text-xs font-semibold tabular-nums ${
-                  simulation.openDelta.startsWith('-') ? 'text-rose-600' : 'text-emerald-700'
+                className={`text-xs font-semibold px-2 py-0.5 rounded-full border tabular-nums ${
+                  simulation.openDelta.startsWith('-')
+                    ? 'text-rose-700 bg-rose-50 border-rose-200/60'
+                    : 'text-emerald-700 bg-emerald-50 border-emerald-200/60'
                 }`}
               >
                 {simulation.openDelta}
@@ -241,8 +243,10 @@ export const SimulateStep: React.FC<SimulateStepProps> = ({
                 {simulation.replyRate.toFixed(1)}%
               </span>
               <span
-                className={`text-xs font-semibold tabular-nums ${
-                  simulation.replyDelta.startsWith('-') ? 'text-rose-600' : 'text-emerald-700'
+                className={`text-xs font-semibold px-2 py-0.5 rounded-full border tabular-nums ${
+                  simulation.replyDelta.startsWith('-')
+                    ? 'text-rose-700 bg-rose-50 border-rose-200/60'
+                    : 'text-emerald-700 bg-emerald-50 border-emerald-200/60'
                 }`}
               >
                 {simulation.replyDelta}
@@ -268,7 +272,7 @@ export const SimulateStep: React.FC<SimulateStepProps> = ({
               <span className="text-2xl font-bold text-slate-900 tracking-tight tabular-nums">
                 {simulation.positiveRate.toFixed(1)}%
               </span>
-              <span className="text-xs font-semibold text-blue-700">
+              <span className="text-xs font-semibold text-blue-700 bg-blue-50 border border-blue-200/60 px-2 py-0.5 rounded-full">
                 {simulation.positiveLabel}
               </span>
             </div>
@@ -292,7 +296,7 @@ export const SimulateStep: React.FC<SimulateStepProps> = ({
               <span className="text-2xl font-bold text-slate-900 tracking-tight tabular-nums">
                 {simulation.negativeRate.toFixed(1)}%
               </span>
-              <span className="text-xs font-semibold text-rose-700">
+              <span className="text-xs font-semibold text-rose-700 bg-rose-50 border border-rose-200/60 px-2 py-0.5 rounded-full">
                 {simulation.negativeLabel}
               </span>
             </div>

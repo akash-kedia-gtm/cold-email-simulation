@@ -94,6 +94,7 @@ export const EmailStep: React.FC<EmailStepProps> = ({
         setBodyVarOpen(false);
         setFormatMenuOpen(false);
         setLinkPopoverOpen(false);
+        setAiPopoverOpen(false);
       }
     };
     document.addEventListener('mousedown', handleOutside);
@@ -274,36 +275,59 @@ export const EmailStep: React.FC<EmailStepProps> = ({
       <main className="flex-1 flex flex-col items-center px-6 pt-8 pb-28">
         {/* Step Switcher (visible when follow-up steps exist) */}
         {steps.length > 1 && (
-          <div className="w-full max-w-[1060px] mb-4 flex flex-wrap items-center gap-2">
-            {steps.map((step, idx) => (
-              <div
-                key={step.id}
-                className={`inline-flex items-center gap-2 rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors ${
-                  idx === activeStepIndex
-                    ? 'bg-blue-50 border-blue-500 text-blue-700'
-                    : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
-                }`}
-              >
-                <button
-                  type="button"
-                  onClick={() => setActiveStepIndex(idx)}
-                  className="whitespace-nowrap"
+          <div className="w-full max-w-[1060px] mb-4 flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-2">
+              {steps.map((step, idx) => (
+                <div
+                  key={step.id}
+                  className={`inline-flex items-center gap-2 rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors ${
+                    idx === activeStepIndex
+                      ? 'bg-blue-50 border-blue-500 text-blue-700'
+                      : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
+                  }`}
                 >
-                  Step {step.stepNumber}
-                  {idx > 0 ? ` · Wait ${step.delayDays}d` : ''}
-                </button>
-                {idx > 0 && (
                   <button
                     type="button"
-                    aria-label={`Remove step ${step.stepNumber}`}
-                    onClick={() => handleDeleteStep(idx)}
-                    className="text-slate-400 hover:text-rose-600"
+                    onClick={() => setActiveStepIndex(idx)}
+                    className="whitespace-nowrap"
                   >
-                    <X className="w-3.5 h-3.5" />
+                    Step {step.stepNumber}
+                    {idx > 0 ? ` · Wait ${step.delayDays}d` : ''}
                   </button>
-                )}
-              </div>
-            ))}
+                  {idx > 0 && (
+                    <button
+                      type="button"
+                      aria-label={`Remove step ${step.stepNumber}`}
+                      onClick={() => handleDeleteStep(idx)}
+                      className="text-slate-400 hover:text-rose-600"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+              ))}
+            </div>
+
+            {activeStepIndex > 0 && currentStep && (
+              <label className="inline-flex items-center gap-2 text-xs font-medium text-slate-600 bg-white border border-slate-200 rounded-lg px-3 py-1.5">
+                <span>Wait</span>
+                <input
+                  type="number"
+                  min={1}
+                  max={60}
+                  value={currentStep.delayDays}
+                  onChange={(e) => {
+                    const days = Math.min(60, Math.max(1, Number(e.target.value) || 1));
+                    onUpdateSteps(
+                      steps.map((s, idx) => (idx === activeStepIndex ? {...s, delayDays: days} : s)),
+                    );
+                  }}
+                  aria-label="Follow-up delay in days"
+                  className="w-12 rounded border border-slate-200 px-1.5 py-0.5 text-center text-xs font-semibold text-slate-900 tabular-nums focus:border-blue-500 focus:outline-none"
+                />
+                <span>days after previous step</span>
+              </label>
+            )}
           </div>
         )}
 
@@ -890,7 +914,10 @@ export const EmailStep: React.FC<EmailStepProps> = ({
                 <input
                   type="email"
                   value={testRecipient}
-                  onChange={(e) => setTestRecipient(e.target.value)}
+                  onChange={(e) => {
+                    setTestRecipient(e.target.value);
+                    setTestSent(false);
+                  }}
                   placeholder="you@company.com"
                   className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
                 />

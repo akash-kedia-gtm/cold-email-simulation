@@ -1,4 +1,4 @@
-import React, {useState} from 'react';
+import React, {useEffect, useState} from 'react';
 import {ArrowLeft, Rocket, CheckCircle2, Pencil} from 'lucide-react';
 import type {Campaign, CampaignTab} from '../types/campaign';
 
@@ -21,6 +21,11 @@ export const CampaignBuilderHeader: React.FC<CampaignBuilderHeaderProps> = ({
 }) => {
   const [isEditingName, setIsEditingName] = useState(false);
   const [draftName, setDraftName] = useState(campaign.name);
+
+  useEffect(() => {
+    setDraftName(campaign.name);
+    setIsEditingName(false);
+  }, [campaign.id, campaign.name]);
 
   const commitName = () => {
     const trimmed = draftName.trim();

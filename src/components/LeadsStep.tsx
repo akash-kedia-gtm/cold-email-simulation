@@ -75,6 +75,10 @@ export const LeadsStep: React.FC<LeadsStepProps> = ({leads, onUpdateLeads}) => {
   );
 
   useEffect(() => {
+    setSelectedLeadIds((prev) => prev.filter((id) => leads.some((l) => l.id === id)));
+  }, [leads]);
+
+  useEffect(() => {
     const handleClickOutside = (e: MouseEvent) => {
       if (splitMenuRef.current && !splitMenuRef.current.contains(e.target as Node)) {
         setSplitMenuOpen(false);
@@ -306,6 +310,16 @@ export const LeadsStep: React.FC<LeadsStepProps> = ({leads, onUpdateLeads}) => {
       setSortAsc(true);
     }
   };
+
+  const renderSortIcon = (field: SortField) => (
+    <ChevronDown
+      className={`w-3.5 h-3.5 transition-transform ${
+        sortField === field
+          ? `text-blue-600 ${sortAsc ? '' : 'rotate-180'}`
+          : 'text-slate-400'
+      }`}
+    />
+  );
 
   const allSelected =
     filteredAndSortedLeads.length > 0 &&
@@ -839,7 +853,7 @@ export const LeadsStep: React.FC<LeadsStepProps> = ({leads, onUpdateLeads}) => {
                       <User className="w-3.5 h-3.5 text-slate-400" />
                       <span>FIRST NAME</span>
                     </div>
-                    <ChevronDown className="w-3.5 h-3.5 text-slate-400" />
+                    {renderSortIcon('firstName')}
                   </button>
                 </th>
                 <th className="px-4 py-3 border-r border-slate-200 min-w-[150px]">
@@ -852,7 +866,7 @@ export const LeadsStep: React.FC<LeadsStepProps> = ({leads, onUpdateLeads}) => {
                       <User className="w-3.5 h-3.5 text-slate-400" />
                       <span>LAST NAME</span>
                     </div>
-                    <ChevronDown className="w-3.5 h-3.5 text-slate-400" />
+                    {renderSortIcon('lastName')}
                   </button>
                 </th>
                 <th className="px-4 py-3 border-r border-slate-200 min-w-[210px]">
@@ -865,7 +879,7 @@ export const LeadsStep: React.FC<LeadsStepProps> = ({leads, onUpdateLeads}) => {
                       <Briefcase className="w-3.5 h-3.5 text-slate-400" />
                       <span>JOB TITLE</span>
                     </div>
-                    <ChevronDown className="w-3.5 h-3.5 text-slate-400" />
+                    {renderSortIcon('jobTitle')}
                   </button>
                 </th>
                 <th className="px-4 py-3 border-r border-slate-200 min-w-[180px]">
@@ -878,7 +892,7 @@ export const LeadsStep: React.FC<LeadsStepProps> = ({leads, onUpdateLeads}) => {
                       <Building2 className="w-3.5 h-3.5 text-slate-400" />
                       <span>COMPANY</span>
                     </div>
-                    <ChevronDown className="w-3.5 h-3.5 text-slate-400" />
+                    {renderSortIcon('company')}
                   </button>
                 </th>
                 <th className="px-4 py-3 min-w-[200px]">
@@ -891,7 +905,7 @@ export const LeadsStep: React.FC<LeadsStepProps> = ({leads, onUpdateLeads}) => {
                       <MapPin className="w-3.5 h-3.5 text-slate-400" />
                       <span>LOCATION</span>
                     </div>
-                    <ChevronDown className="w-3.5 h-3.5 text-slate-400" />
+                    {renderSortIcon('location')}
                   </button>
                 </th>
               </tr>
@@ -900,7 +914,19 @@ export const LeadsStep: React.FC<LeadsStepProps> = ({leads, onUpdateLeads}) => {
               {filteredAndSortedLeads.length === 0 ? (
                 <tr>
                   <td colSpan={6} className="px-6 py-12 text-center text-sm text-slate-500">
-                    No leads match your current search or filter.
+                    <div>No leads match your current search or filter.</div>
+                    {(searchQuery.trim() || activeFilter !== 'all') && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSearchQuery('');
+                          setActiveFilter('all');
+                        }}
+                        className="mt-3 inline-flex items-center rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                      >
+                        Clear search &amp; filter
+                      </button>
+                    )}
                   </td>
                 </tr>
               ) : (
