@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "dev:local": "python3 -m backend.local",
     "start": "vite",
     "build": "vite build",
     "preview": "vite preview",
