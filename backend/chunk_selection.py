@@ -3,6 +3,7 @@ import hashlib
 import json
 import os
 import re
+from collections import Counter
 from functools import lru_cache
 from pathlib import Path
 from urllib.error import HTTPError, URLError
@@ -104,12 +105,45 @@ def lead_group_prompt(prompt, group):
     return prompt
 
 
+def pack_groups(groups):
+    """Encode rectangular SQL results without repeating column names or frequent trailing values."""
+    if not groups or any(group.keys() != groups[0].keys() for group in groups):
+        # Older checkpoints may contain rows with different sets of fields.
+        return {"groups": dict(enumerate(groups, 1))}
+
+    columns = ["rows", *(key for key in groups[0] if key != "rows")]
+    defaults = {}
+    frequency = {}
+    for key in columns[1:]:
+        value, count = Counter(group[key] for group in groups).most_common(1)[0]
+        if count > 1 and count * 2 > len(groups):
+            defaults[key] = value
+            frequency[key] = count
+
+    # Frequent defaults go last, so common rows need fewer positional cells.
+    columns.sort(key=lambda key: frequency.get(key, 0))
+    rows = {}
+    for number, group in enumerate(groups, 1):
+        cells = [group[key] for key in columns]
+        while cells:
+            key = columns[len(cells) - 1]
+            if key not in defaults or cells[-1] != defaults[key]:
+                break
+            cells.pop()
+        rows[number] = cells
+    return {"group_columns": columns, "group_defaults": defaults, "groups": rows}
+
+
 def ask_groq(prompt, directory, groups, model, key):
     prompt = lead_group_prompt(prompt, groups[0])
     # Use the canonical catalogue order for these request-local references.
     index = dict(directory, columns=["chunk_ref", *directory["columns"][1:]],
                  chunks=[[i, *row[1:]] for i, row in enumerate(directory["chunks"], 1)])
-    inputs = {"chunk_index": index, "groups": dict(enumerate(groups, 1))}
+    packed = pack_groups(groups)
+    if "group_columns" in packed:
+        prompt += ("\nGroup cells follow group_columns in order. Fill omitted trailing cells from "
+                   "group_defaults. An explicit null means unknown.")
+    inputs = {"chunk_index": index, **packed}
     return groq_completion(prompt, inputs, None, model, key)
 
 

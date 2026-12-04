@@ -7,8 +7,17 @@ from urllib.error import HTTPError
 from uuid import uuid4
 
 from backend.app import application, guest_owner
-from backend.chunk_selection import catalogue, validate
+from backend.chunk_selection import catalogue, pack_groups, validate
 from backend.lead_import import ApiError
+
+
+def unpack_groups(inputs):
+    if "group_columns" not in inputs:
+        return inputs["groups"]
+    columns = inputs["group_columns"]
+    defaults = inputs["group_defaults"]
+    return {ref: dict(zip(columns, [*cells, *(defaults[key] for key in columns[len(cells):])]))
+            for ref, cells in inputs["groups"].items()}
 
 
 class ChunkSelectionTests(unittest.TestCase):
@@ -55,7 +64,7 @@ class ChunkSelectionTests(unittest.TestCase):
         body = json.loads(self.http.call_args.args[0].data)
         self.assertNotIn("max_completion_tokens", body)
         inputs = json.loads(body["messages"][1]["content"])
-        self.assertEqual(inputs["groups"], {str(i): g for i, g in enumerate(self.groups, 1)})
+        self.assertEqual(unpack_groups(inputs), {str(i): g for i, g in enumerate(self.groups, 1)})
         index = inputs["chunk_index"]
         self.assertEqual(index["columns"][0], "chunk_ref")
         self.assertEqual(index["chunks"], [[i, *row[1:]] for i, row in enumerate(catalogue(True)[1]["chunks"], 1)])
@@ -70,10 +79,25 @@ class ChunkSelectionTests(unittest.TestCase):
         self.assertEqual(status, 200)
         self.http.assert_called_once()
         body = json.loads(self.http.call_args.args[0].data)
-        self.assertEqual(list(json.loads(body["messages"][1]["content"])["groups"].values()), self.groups[6:])
+        self.assertEqual(list(unpack_groups(json.loads(body["messages"][1]["content"])).values()), self.groups[6:])
         self.assertIsNone(result["next_offset"])
         self.assertEqual([r["group_index"] for r in result["groups"]], list(range(6, 114)))
         self.assertEqual([r["lead_count"] for r in result["groups"]], [r["rows"] for r in self.groups[6:]])
+
+    def test_group_table_round_trips_nulls_overrides_counts_and_legacy_shapes(self):
+        regular = [{"industry": i, "department": d, "country": c, "rows": n}
+                   for n, (i, d, c) in enumerate([
+                       ("Software", "HR", "India"), ("Software", "HR", "India"),
+                       ("Retail", None, "India"), (None, "HR", None), ("", "HR", "UK")], 1)]
+        for groups in (regular, regular[:1], [], [{"company": "A", "rows": 1}, {"role": None, "rows": 2}]):
+            with self.subTest(groups=groups):
+                packed = json.loads(json.dumps(pack_groups(groups)))
+                self.assertEqual(list(unpack_groups(packed).values()), groups)
+        table = pack_groups(regular)
+        self.assertEqual(table["group_defaults"], {"department": "HR", "country": "India"})
+        self.assertEqual(table["groups"][1], [1, "Software"])
+        self.assertEqual(table["group_columns"], ["rows", "industry", "country", "department"])
+        self.assertEqual(table["groups"][4], [4, None, None])
 
     def test_directory_titles_roundtrip(self):
         _, directory, chunks, _ = catalogue()

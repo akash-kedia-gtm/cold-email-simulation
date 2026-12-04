@@ -9,6 +9,7 @@ from uuid import uuid4
 from backend.app import application, guest_owner
 from backend.chunk_selection import catalogue, RequestTooLarge
 from backend.lead_import import ApiError
+from backend.test_chunk_selection import unpack_groups
 from backend.persona_selection import BATCH_SIZE, assess
 
 
@@ -48,7 +49,7 @@ class SelectionFixture:
         body = json.loads(request.data)
         system, data = body["messages"]
         data = json.loads(data["content"])
-        source = data["groups"]["1"] if "chunk_index" in data else data["lead_group"]
+        source = unpack_groups(data)["1"] if "chunk_index" in data else data["lead_group"]
         if "department" in source:
             assert set(source) == {"industry", "department", "seniority", "country", "rows"}
             assert "industry, department, seniority and country" in system["content"]
@@ -119,7 +120,7 @@ class PersonaSelectionTests(unittest.TestCase):
             self.assertIn("job_title", system["content"])
             payload = json.loads(message["content"])
             if "chunk_index" in payload:
-                self.assertEqual(list(payload["groups"].values()), groups)
+                self.assertEqual(list(unpack_groups(payload).values()), groups)
             else:
                 reviewed.append(payload["lead_group"])
             return self.fixture.groq(request, timeout)
