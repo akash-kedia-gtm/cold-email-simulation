@@ -64,6 +64,7 @@ class SelectionFixture:
             level = data["lead_group"]["seniority"]
             self.reviews.extend((level, pid) for pid in ids)
             assert body["response_format"]["json_schema"]["strict"]
+            assert "reasoning_effort" not in body
             content = json.dumps({"selected_persona_ids": [self.bad_id] if self.bad_id else ids[:1]})
         return io.BytesIO(json.dumps({"choices": [{"finish_reason": "stop", "message": {
             "content": content}}]}).encode())
@@ -152,6 +153,40 @@ class PersonaSelectionTests(unittest.TestCase):
         self.assertEqual(status, 502)
         self.assertEqual(self.call(-1), (200, first))
         self.assertEqual(self.call(first["revision"])[1]["phase"], "personas")
+
+    def test_cutoff_can_resume_sparse_groups_without_skipping_or_repeating_one(self):
+        self.call(-1)
+        reply = {"choices": [{"finish_reason": "length", "message": {"content":
+                 "2 | direct 1 Comparable duties.\n1 | direct 2 Incomp"}}]}
+        with patch("backend.chunk_selection.urlopen", return_value=io.BytesIO(json.dumps(reply).encode())) as http:
+            status, saved = self.call(0)
+            self.assertEqual((status, saved["phase"], saved["group_count"]), (200, "chunks", 1))
+            self.assertEqual(self.call(0), (200, saved))
+            http.assert_called_once()
+
+        def resume(request, timeout):
+            data = json.loads(json.loads(request.data)["messages"][1]["content"])
+            self.assertEqual(unpack_groups(data), {"1": self.fixture.groups[0]})
+            return self.fixture.groq(request, timeout)
+
+        with patch("backend.chunk_selection.urlopen", side_effect=resume) as http:
+            status, done = self.call(saved["revision"])
+            http.assert_called_once()
+        self.assertEqual((status, done["phase"], done["group_count"]), (200, "personas", 2))
+        state = self.fixture.runs[(self.campaign, self.fixture.owner, self.run)]["state"]
+        self.assertEqual([g["source"] for g in state["groups"]], self.fixture.groups)
+        self.assertEqual([job["groups"] for job in state["chunks"]], [[0, 1], [0]])
+
+    def test_cutoff_with_only_reasoning_leaves_checkpoint_intact(self):
+        _, first = self.call(-1)
+        reply = {"choices": [{"finish_reason": "length", "message": {"content": "", "reasoning": "private"}}],
+                 "usage": {"completion_tokens": 2560}}
+        with patch("backend.chunk_selection.urlopen", return_value=io.BytesIO(json.dumps(reply).encode())):
+            status, failed = self.call(first["revision"])
+        self.assertEqual(status, 502)
+        self.assertIn("2560 completion tokens", failed["error"])
+        self.assertNotIn("private", failed["error"])
+        self.assertEqual(self.call(-1), (200, first))
 
     def test_access_and_empty_audience(self):
         self.call(-1)

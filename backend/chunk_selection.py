@@ -96,7 +96,13 @@ def catalogue(legacy=False):
 
 
 class TruncatedAnswer(Exception):
-    """The completion budget was exhausted."""
+    """Only newline-terminated decision lines are safe to recover from a cutoff."""
+
+    def __init__(self, content="", usage=None):
+        self.complete_lines = content.rpartition("\n")[0] if isinstance(content, str) else ""
+        usage = usage if isinstance(usage, dict) else {}
+        self.output_tokens = usage.get("completion_tokens")
+
 
 
 def lead_group_prompt(prompt, group):
@@ -154,10 +160,19 @@ def ask_groq(prompt, directory, groups, model, key):
     if "lead_contexts" in packed:
         prompt += ("\nEach lead_contexts entry gives the department, seniority and country for every numbered "
                    "group inside it. That group's two cells give its lead count and employer industry.")
+        # Four-dimensional SQL groups contain no employer count or size evidence.
+        # Keep all chunk descriptions, role titles and persona capacities.
+        prompt = prompt.replace("Size-band indices are zero-based.", "")
+        keep = [i for i, col in enumerate(index["columns"]) if col not in ("size_band_set_index", "company_count")]
+        index = {"columns": [index["columns"][i] for i in keep],
+                 "chunks": [[row[i] for i in keep] for row in index["chunks"]],
+                 "title_format": index["title_format"]}
     elif "group_columns" in packed:
         prompt += ("\nGroup cells follow group_columns in order. Fill omitted trailing cells from "
                    "group_defaults. An explicit null means unknown.")
     inputs = {"chunk_index": index, **packed}
+    prompt += ("\nWrite decisions directly in ascending group-number order. Use short evidence phrases. "
+               "End each decision line with a newline.")
     return groq_completion(prompt, inputs, None, model, key)
 
 
@@ -165,6 +180,9 @@ def groq_completion(prompt, inputs, response_format, model, key, output_budget=N
     payload = {"model": model, "messages": [
         {"role": "system", "content": prompt},
         {"role": "user", "content": compact(inputs)}]}
+    if response_format is None and model == MODEL:
+        # Leave room for the reply on the 8K TPM tier, including GPT-OSS reasoning.
+        payload.update(reasoning_effort="low", max_completion_tokens=2560)
     if response_format is not None:
         payload["response_format"] = response_format
     if output_budget is not None:
@@ -174,9 +192,11 @@ def groq_completion(prompt, inputs, response_format, model, key, output_budget=N
                       "Authorization": "Bearer " + key, "User-Agent": "cold-email-simulation/1"})
     try:
         with urlopen(request, timeout=90) as response:
-            choice = json.load(response)["choices"][0]
+            completion = json.load(response)
+            choice = completion["choices"][0]
         if choice.get("finish_reason") == "length":
-            raise TruncatedAnswer
+            message = choice.get("message") or {}
+            raise TruncatedAnswer(message.get("content"), completion.get("usage"))
         if choice.get("finish_reason") != "stop":
             raise ValueError("Incomplete selection")
         content = choice["message"]["content"]
@@ -249,12 +269,15 @@ def read_choices(fields, chunk_ids):
     return list(matches.values()), note, None
 
 
-def validate(answer, groups, by_id):
+def validate(answer, groups, by_id, *, partial=False):
     chunk_ids = {str(i): cid for i, cid in enumerate(by_id, 1)}
     records = {}
     lines = answer.strip().splitlines()
-    if len(lines) >= 2 and lines[0].strip().lower() in ("```", "```text", "```plaintext") and lines[-1].strip() == "```":
-        lines = lines[1:-1]
+    if lines and lines[0].strip().lower() in ("```", "```text", "```plaintext"):
+        if lines[-1].strip() == "```" and len(lines) > 1:
+            lines = lines[1:-1]
+        elif partial:
+            lines = lines[1:]
     try:
         for line in lines:
             if not line.strip():
@@ -287,13 +310,13 @@ def validate(answer, groups, by_id):
                                    "matches": [dict(m) for m in matches], "note": group_note}
     except ValueError:
         raise ApiError(502, "Groq returned an invalid chunk decision or repeated a group. Resume selection.") from None
-    if len(records) != len(groups):
+    if not partial and len(records) != len(groups):
         raise ApiError(502, f"Groq returned decisions for {len(records)} of {len(groups)} lead groups. Resume selection.")
-    ordered = [records[i] for i in range(1, len(groups) + 1)]
+    ordered = [records[i] for i in sorted(records)]
     return ordered, list(dict.fromkeys(m["chunk_id"] for row in ordered for m in row["matches"]))
 
 
-def select_page(audience, offset, previous_snapshot):
+def select_page(audience, offset, previous_snapshot, *, saved_indices=None):
     groups = audience["groups"]
     try:
         prompt, directory, by_id, version = catalogue(legacy=bool(groups and "department" not in groups[0]))
@@ -306,7 +329,11 @@ def select_page(audience, offset, previous_snapshot):
     if offset > len(groups) or (offset and not previous_snapshot):
         raise ApiError(400, "Invalid selection page.")
     # Old checkpoints may already contain some group decisions.
-    remaining = groups[offset:]
+    # Stateless callers resume from a prefix. Simulations can checkpoint out-of-order decisions.
+    indices = (list(range(offset, len(groups))) if saved_indices is None
+               else [i for i in range(len(groups)) if i not in saved_indices])
+    remaining = [groups[i] for i in indices]
+    next_offset = None
     records, ids = [], []
     if remaining:
         key = os.environ.get("GROQ_API_KEY", "").strip()
@@ -314,19 +341,29 @@ def select_page(audience, offset, previous_snapshot):
             raise ApiError(503, "Set GROQ_API_KEY on the Python server or restart npm run dev:local to enter it.")
         try:
             result = ask_groq(prompt, directory, remaining, model, key)
+            records, ids = validate(result, remaining, by_id)
         except RequestTooLarge as exc:
             message = f"Groq rejected the full chunk-selection request for {len(remaining)} lead groups as too large."
             raise ApiError(413, f"{message} {exc}".rstrip()) from None
-        except TruncatedAnswer:
-            raise ApiError(502, f"Groq reached its output limit before completing chunk selection for "
-                                f"{len(remaining)} lead groups.") from None
-        records, ids = validate(result, remaining, by_id)
+        except TruncatedAnswer as exc:
+            records, _ = validate(exc.complete_lines, remaining, by_id, partial=True)
+            if saved_indices is None:
+                # The public page cursor cannot represent gaps.
+                prefix = next((i for i, row in enumerate(records) if row["group_index"] != i), len(records))
+                records = records[:prefix]
+            if not records:
+                used = f" ({exc.output_tokens} completion tokens)" if type(exc.output_tokens) is int else ""
+                raise ApiError(502, f"Groq reached its output limit{used} without a complete resumable decision "
+                                    f"for {len(remaining)} lead groups. Resume selection.") from None
+            ids = list(dict.fromkeys(m["chunk_id"] for row in records for m in row["matches"]))
+            if len(records) < len(remaining):
+                next_offset = offset + len(records)
         for row in records:
-            row["group_index"] += offset
+            row["group_index"] = indices[row["group_index"]]
             row["source"] = groups[row["group_index"]]
             for match in row["matches"]:
                 chunk = by_id[match["chunk_id"]]
                 match["label"] = " · ".join(chunk[f] for f in ("department", "seniority", "industry", "country"))
     return {"groups": records, "requested_chunk_ids": ids, "model": model,
             "snapshot": snapshot, "index_id": directory["index_id"], "total_groups": len(groups),
-            "total_rows": audience["total_rows"], "next_offset": None}
+            "total_rows": audience["total_rows"], "next_offset": next_offset}

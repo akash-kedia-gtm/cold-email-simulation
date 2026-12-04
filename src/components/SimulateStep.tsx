@@ -101,7 +101,7 @@ export const SimulateStep: React.FC<SimulateStepProps> = ({
           const result = await advanceSelection(campaignId, runId, revision, controller.signal);
           if (controller.signal.aborted) return;
           setSelection(result);
-          if (result.phase === 'complete') return;
+          if (result.phase === 'complete' || (result.phase === 'chunks' && result.group_count > 0)) return;
           revision = result.revision;
           fallbackSeconds = 60;
         } catch (cause) {
@@ -138,7 +138,7 @@ export const SimulateStep: React.FC<SimulateStepProps> = ({
 
   const progress = selection?.phase === 'personas'
     ? `${selection.chunks_reviewed} of ${selection.chunk_count} chunks reviewed · ${selection.profile_reviews} profile reviews across lead groups`
-    : `${selection?.group_count ?? 0} of ${selection?.total_groups ?? 0} lead groups reviewed`;
+    : `${selection?.group_count ?? 0} of ${selection?.total_groups ?? 0} group decisions saved`;
 
   if (running) {
     return (
@@ -176,6 +176,11 @@ export const SimulateStep: React.FC<SimulateStepProps> = ({
           <p className="text-sm text-slate-600" role="status">
             {selection.phase === 'complete' ? `${selection.selected_persona_ids.length} unique personas selected for ${selection.total_rows} uploaded leads across ${selection.total_groups} lead groups.` : progress}
           </p>
+          {selection.phase === 'chunks' && selection.group_count > 0 && (
+            <p role="status" className="text-sm text-slate-600">
+              Resume to send the {selection.total_groups - selection.group_count} remaining lead groups.
+            </p>
+          )}
           {errorMessage}
           <button type="button" onClick={() => simulate()} className="rounded-lg bg-blue-600 px-4 py-2 text-white text-sm font-semibold">
             {complete ? 'Run again' : 'Resume selection'}

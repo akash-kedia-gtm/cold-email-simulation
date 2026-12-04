@@ -70,7 +70,8 @@ class ChunkSelectionTests(unittest.TestCase):
             "p_owner": guest_owner(self.env)}, "rpc/group_campaign_audience")
         self.http.assert_called_once()
         body = json.loads(self.http.call_args.args[0].data)
-        self.assertNotIn("max_completion_tokens", body)
+        self.assertEqual(body["max_completion_tokens"], 2560)
+        self.assertEqual(body["reasoning_effort"], "low")
         inputs = json.loads(body["messages"][1]["content"])
         self.assertEqual(unpack_groups(inputs), {str(i): g for i, g in enumerate(self.groups, 1)})
         index = inputs["chunk_index"]
@@ -159,6 +160,24 @@ class ChunkSelectionTests(unittest.TestCase):
         self.assertIn("114 lead groups", result["error"])
         self.assertIn("output limit", result["error"])
         self.http.assert_called_once()
+
+    def test_cutoff_page_saves_only_a_validated_prefix_and_returns_its_cursor(self):
+        reply = {"choices": [{"finish_reason": "length", "message": {"content":
+                 "1 | direct 1 Comparable scope.\n3 | proxy 2 Adjacent sector.\n2 | direct 3 Part"}}]}
+        self.http.side_effect = lambda *a, **kw: io.BytesIO(json.dumps(reply).encode())
+        status, page = self.call()
+        self.assertEqual(status, 200)
+        self.assertEqual([row["group_index"] for row in page["groups"]], [0])
+        self.assertEqual(page["next_offset"], 1)
+        self.assertEqual(page["requested_chunk_ids"], [list(catalogue()[2])[0]])
+        self.http.assert_called_once()
+
+    def test_custom_model_does_not_receive_gpt_oss_parameters(self):
+        with patch.dict(os.environ, {"GROQ_MODEL": "another-model"}):
+            self.assertEqual(self.call()[0], 200)
+            body = json.loads(self.http.call_args.args[0].data)
+            self.assertNotIn("reasoning_effort", body)
+            self.assertNotIn("max_completion_tokens", body)
 
     def test_rejects_unlisted_chunk_and_validates_empty_matches(self):
         self.chosen = str(uuid4())

@@ -45,9 +45,13 @@ def initial_state(audience):
 
 
 def select_chunks(state):
-    page = select_page(state["audience"], len(state["groups"]), state["snapshot"])
+    saved_indices = {row["group_index"] for row in state["groups"]}
+    page = select_page(state["audience"], len(saved_indices), state["snapshot"], saved_indices=saved_indices)
     state["groups"].extend(dict(g, selected_persona_ids=[]) for g in page["groups"])
     state["snapshot"] = page["snapshot"]
+    state["groups"].sort(key=lambda row: row["group_index"])
+    if page["next_offset"] is not None:
+        return
     groups_by_chunk = {}
     for group in state["groups"]:
         for match in group["matches"]:
