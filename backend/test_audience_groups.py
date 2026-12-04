@@ -21,7 +21,7 @@ class AudienceGroupsTests(unittest.TestCase):
 
     @patch("backend.app.database_request")
     def test_only_queries_the_current_campaign_and_guest(self, database):
-        database.return_value = {"groups": [{"company": "Acme", "job_title": "VP Sales",
+        database.return_value = {"groups": [{"company": "Acme", "role": "Sales", "seniority": "VP",
                                              "location": "NYC", "rows": 12}], "total_rows": 12}
         self.env["QUERY_STRING"] = "p_owner=" + str(uuid4())
         self.assertEqual(self.request(), database.return_value)
