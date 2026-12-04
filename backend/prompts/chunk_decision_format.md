@@ -1,3 +1,0 @@
-Return decisions covering every numbered group exactly once. Groups may share a decision when every choice and its evidence apply independently to each. Rank credible choices first. Reuse a chunk across groups whenever appropriate.
-
-For direct or proxy, choose its named ref and cite a title or duty that supports the fit. Include any material difference in the reason. When no chunk is plausible, give one reject choice for the closest indexed chunk, identify the conflicting dimension in fit, and explain both sides in why. Use missing_role with ? only when the group supplies no function or title to compare. Keep reasons brief.

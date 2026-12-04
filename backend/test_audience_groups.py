@@ -30,6 +30,19 @@ class AudienceGroupsTests(unittest.TestCase):
                                          "p_owner": guest_owner(self.env)}, "rpc/group_campaign_audience")
 
     @patch("backend.app.database_request")
+    def test_simulation_stops_after_grouping(self, database):
+        database.return_value = {"groups": [], "total_rows": 0}
+        self.env["REQUEST_METHOD"] = "POST"
+        for route in ("persona-selection", "chunk-selection"):
+            with self.subTest(route=route):
+                self.env["PATH_INFO"] = f"/api/campaigns/{self.campaign}/{route}"
+                self.assertIn("Persona selection has been removed", self.request()["error"])
+                self.assertEqual(self.status, 410)
+                database.assert_called_once_with("POST", {}, {"p_campaign": self.campaign,
+                    "p_owner": guest_owner(self.env)}, "rpc/group_campaign_audience")
+                database.reset_mock()
+
+    @patch("backend.app.database_request")
     def test_requires_guest_and_read_method(self, database):
         del self.env["HTTP_AUTHORIZATION"]
         self.request()
