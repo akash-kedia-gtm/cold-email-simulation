@@ -145,6 +145,30 @@ class ChunkSelectionTests(unittest.TestCase):
                 self.assertIn(quota, data["error"])
                 self.assertNotIn("private_org", data["error"])
 
+    def test_groq_bad_request_reports_the_stage_and_safe_provider_details(self):
+        for error, category in [
+            ({"code": "context_length_exceeded"}, "context window"),
+            ({"code": "json_validate_failed", "failed_generation": "private lead"}, "JSON format"),
+            ({"message": "invalid JSON schema containing private lead", "param": "response_format"}, "schema"),
+            ({"message": "unsupported max_completion_tokens"}, "completion-token"),
+            ({"code": "model_decommissioned"}, "GROQ_MODEL"),
+            ({"type": "invalid_request_error", "message": "private lead"}, "recognized cause"),
+        ]:
+            with self.subTest(error=error):
+                self.http.reset_mock()
+                self.http.side_effect = HTTPError("test", 400, "bad request", {"x-request-id": "req_test9"},
+                                                  io.BytesIO(json.dumps({"error": error}).encode()))
+                status, result = self.call()
+                self.assertEqual(status, 502)
+                self.assertIn("chunk selection for 114 lead groups", result["error"])
+                self.assertIn(category, result["error"])
+                for key in ("code", "type", "param"):
+                    if key in error:
+                        self.assertIn(error[key], result["error"])
+                self.assertIn("request_id=req_test9", result["error"])
+                self.assertNotIn("private lead", result["error"])
+                self.http.assert_called_once()
+
     def test_oversized_requests_surface_without_resending(self):
         for code in (413, 429):
             with self.subTest(code=code):

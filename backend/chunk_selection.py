@@ -7,7 +7,7 @@ from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
-from .groq_limits import RequestTooLarge, groq_limit_error
+from .groq_limits import RequestTooLarge, groq_bad_request, groq_limit_error
 from .lead_import import ApiError
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -128,6 +128,10 @@ def groq_completion(prompt, inputs, response_format, model, key, output_budget=N
             raise ValueError("Incomplete selection")
         return json.loads(choice["message"]["content"])
     except HTTPError as exc:
+        if exc.code == 400:
+            stage = (f"chunk selection for {len(inputs['groups'])} lead groups" if "groups" in inputs
+                     else "individual persona selection")
+            raise groq_bad_request(exc, stage) from None
         if exc.code in (401, 403):
             raise ApiError(503, "Groq denied access. Check the server’s Groq API key and model permissions.") from None
         if exc.code in (413, 429):
