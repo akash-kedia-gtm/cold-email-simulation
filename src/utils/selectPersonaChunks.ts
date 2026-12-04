@@ -27,7 +27,12 @@ export interface ChunkSelection {
 }
 
 export class SelectionError extends Error {
-  constructor(public status: number, message: string) { super(message); }
+  constructor(public status: number, message: string, public retryAfter: number | null = null) { super(message); }
+}
+
+export function retryDelay(response: Response): number | null {
+  const seconds = Number(response.headers.get('Retry-After'));
+  return Number.isSafeInteger(seconds) && seconds > 0 ? seconds : null;
 }
 
 export async function nextSelectionPage(campaignId: string, previous: ChunkSelection | null, signal: AbortSignal): Promise<ChunkSelection> {
@@ -41,7 +46,7 @@ export async function nextSelectionPage(campaignId: string, previous: ChunkSelec
     throw new SelectionError(response.status, 'Could not reach the campaign service. Please retry.');
   }
   const page = await response.json();
-  if (!response.ok) throw new SelectionError(response.status, page.error || 'Could not select persona chunks.');
+  if (!response.ok) throw new SelectionError(response.status, page.error || 'Could not select persona chunks.', retryDelay(response));
   if (!Array.isArray(page.groups) || !Array.isArray(page.requested_chunk_ids) ||
       !Number.isSafeInteger(page.total_groups) || !Number.isSafeInteger(page.total_rows) || !page.snapshot ||
       (previous && (page.snapshot !== previous.snapshot || offset !== previous.groups.length)) ||

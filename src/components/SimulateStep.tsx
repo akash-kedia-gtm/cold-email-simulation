@@ -13,7 +13,7 @@ import {
 } from 'lucide-react';
 import type {SimulationResult} from '../types/campaign';
 
-import {advanceSelection, type PersonaSelection} from '../utils/selectIndividualPersonas';
+import {advanceSelection, waitForQuota, type PersonaSelection} from '../utils/selectIndividualPersonas';
 import {SelectionError} from '../utils/selectPersonaChunks';
 
 interface SimulateStepProps {
@@ -48,6 +48,7 @@ export const SimulateStep: React.FC<SimulateStepProps> = ({
   const [selection, setSelection] = useState<PersonaSelection | null>(null);
   const [running, setRunning] = useState(false);
   const [error, setError] = useState('');
+  const [quotaWait, setQuotaWait] = useState<{until: number; message: string} | null>(null);
 
   const storageKey = 'persona_selection_run:' + campaignId;
 
@@ -83,12 +84,33 @@ export const SimulateStep: React.FC<SimulateStepProps> = ({
       localStorage.setItem(storageKey, runId);
       let revision = previous?.revision ?? -1;
       setSelection(previous);
+      const retryKey = 'persona_selection_retry:' + runId;
+      let fallbackSeconds = 60;
       while (!controller.signal.aborted) {
-        const result = await advanceSelection(campaignId, runId, revision, controller.signal);
-        if (controller.signal.aborted) return;
-        setSelection(result);
-        if (result.phase === 'complete') return;
-        revision = result.revision;
+        const until = Number(localStorage.getItem(retryKey));
+        if (Number.isFinite(until) && until > Date.now()) {
+          setQuotaWait(wait => wait ?? {until, message: 'Waiting for Groq quota.'});
+          await waitForQuota(until, controller.signal);
+          if (controller.signal.aborted) return;
+        }
+        localStorage.removeItem(retryKey);
+        setQuotaWait(null);
+        try {
+          const result = await advanceSelection(campaignId, runId, revision, controller.signal);
+          if (controller.signal.aborted) return;
+          setSelection(result);
+          if (result.phase === 'complete') return;
+          revision = result.revision;
+          fallbackSeconds = 60;
+        } catch (cause) {
+          if (controller.signal.aborted) return;
+          if (!(cause instanceof SelectionError) || cause.status !== 429) throw cause;
+          const seconds = cause.retryAfter ?? fallbackSeconds;
+          const until = Date.now() + seconds * 1000;
+          localStorage.setItem(retryKey, String(until));
+          setQuotaWait({until, message: cause.message});
+          fallbackSeconds = Math.min(fallbackSeconds * 2, 900);
+        }
       }
     } catch (cause) {
       if (!controller.signal.aborted) {
@@ -99,8 +121,17 @@ export const SimulateStep: React.FC<SimulateStepProps> = ({
         setError(cause instanceof Error ? cause.message : 'Please retry.');
       }
     } finally {
-      if (!controller.signal.aborted) { request.current = null; setRunning(false); }
+      if (request.current === controller && !controller.signal.aborted) {
+        request.current = null; setRunning(false); setQuotaWait(null);
+      }
     }
+  }
+
+  function pauseSelection() {
+    request.current?.abort();
+    request.current = null;
+    setQuotaWait(null);
+    setRunning(false);
   }
 
   const progress = selection?.phase === 'personas'
@@ -117,8 +148,16 @@ export const SimulateStep: React.FC<SimulateStepProps> = ({
               <path className="opacity-90" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z" fill="currentColor" />
             </svg>
           </div>
-          <h2 className="text-lg font-semibold text-slate-900 tracking-tight mb-2">{selection?.phase === 'personas' ? 'Reviewing individual profiles…' : 'Finding matching persona chunks…'}</h2>
+          <h2 className="text-lg font-semibold text-slate-900 tracking-tight mb-2">{quotaWait ? 'Waiting for Groq quota' : selection?.phase === 'personas' ? 'Reviewing individual profiles…' : 'Finding matching persona chunks…'}</h2>
           <p className="text-sm text-slate-500 leading-relaxed">{selection ? progress : 'Loading your simulation.'}</p>
+          {quotaWait && (
+            <div className="mt-4 space-y-3">
+              <p className="text-sm text-slate-700">
+                {quotaWait.message} Keep this tab open to retry automatically at {new Date(quotaWait.until).toLocaleString()}.
+              </p>
+              <button type="button" onClick={pauseSelection} className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold">Pause selection</button>
+            </div>
+          )}
         </div>
       </main>
     );

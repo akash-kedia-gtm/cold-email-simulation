@@ -13,6 +13,7 @@ from wsgiref.simple_server import make_server
 
 
 from .chunk_selection import select_page
+from .groq_limits import GroqRateLimit
 from .persona_selection import selection_step
 from .lead_import import ApiError, handle_leads, read_body
 
@@ -120,6 +121,7 @@ def save_email_draft(environ, campaign_id):
 
 
 def application(environ, start_response):
+    headers = []
     try:
         path = environ["PATH_INFO"]
         allowed = "POST"
@@ -163,9 +165,11 @@ def application(environ, start_response):
             raise ApiError(404, "Unknown route.")
     except ApiError as exc:
         status, result = exc.status, {"error": str(exc)}
+        if isinstance(exc, GroqRateLimit) and exc.retry_after is not None:
+            headers.append(("Retry-After", str(exc.retry_after)))
     data = json.dumps(result).encode()
-    headers = [("Content-Type", "application/json"), ("Cache-Control", "no-store"),
-               ("Content-Length", str(len(data)))]
+    headers.extend([("Content-Type", "application/json"), ("Cache-Control", "no-store"),
+                    ("Content-Length", str(len(data)))])
     if status == 405:
         headers.append(("Allow", allowed))
     start_response(f"{status} {HTTPStatus(status).phrase}", headers)

@@ -7,6 +7,7 @@ from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
+from .groq_limits import RequestTooLarge, groq_limit_error
 from .lead_import import ApiError
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -61,10 +62,6 @@ def catalogue():
     return prompt, directory, by_id, version
 
 
-class RequestTooLarge(Exception):
-    """The provider rejected the request size."""
-
-
 class TruncatedAnswer(Exception):
     """The completion budget was exhausted."""
 
@@ -93,7 +90,7 @@ def groq_completion(prompt, inputs, response_format, model, key, output_budget):
         if exc.code in (401, 403):
             raise ApiError(503, "Groq denied access. Check the server’s Groq API key and model permissions.") from None
         if exc.code == 429:
-            raise ApiError(429, "Groq reached its rate limit. Wait a minute and try again.") from None
+            raise groq_limit_error(exc) from None
         if exc.code == 413:
             raise RequestTooLarge from None
         if exc.code == 404:

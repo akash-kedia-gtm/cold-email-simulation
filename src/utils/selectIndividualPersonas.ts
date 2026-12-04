@@ -1,5 +1,5 @@
 import {getGuestToken} from './createCampaign';
-import {SelectionError, type SelectedGroup} from './selectPersonaChunks';
+import {retryDelay, SelectionError, type SelectedGroup} from './selectPersonaChunks';
 
 interface Progress {
   simulation_id: string;
@@ -26,7 +26,7 @@ export async function advanceSelection(campaignId: string, simulationId: string,
     throw new SelectionError(response.status, 'Could not reach the campaign service. Please retry.');
   }
   const data = await response.json();
-  if (!response.ok) throw new SelectionError(response.status, data.error || 'Could not select personas. Please retry.');
+  if (!response.ok) throw new SelectionError(response.status, data.error || 'Could not select personas. Please retry.', retryDelay(response));
   if (data.simulation_id !== simulationId || !Number.isSafeInteger(data.revision) ||
       (data.phase !== 'complete' && data.revision <= revision) ||
       !['chunks', 'personas', 'complete'].includes(data.phase) ||
@@ -34,4 +34,23 @@ export async function advanceSelection(campaignId: string, simulationId: string,
     throw new Error('Could not confirm simulation progress. Please retry.');
   }
   return data;
+}
+
+export function waitForQuota(until: number, signal: AbortSignal): Promise<void> {
+  return new Promise(resolve => {
+    let timer: ReturnType<typeof setTimeout>;
+    function finish() {
+      clearTimeout(timer);
+      signal.removeEventListener('abort', finish);
+      resolve();
+    }
+    function check() {
+      const remaining = until - Date.now();
+      if (signal.aborted || remaining <= 0) return finish();
+      // Recheck the wall clock after sleep or a long browser timer.
+      timer = setTimeout(check, Math.min(remaining, 60_000));
+    }
+    signal.addEventListener('abort', finish, {once: true});
+    check();
+  });
 }

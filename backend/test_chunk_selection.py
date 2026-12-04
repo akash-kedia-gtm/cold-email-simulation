@@ -3,6 +3,7 @@ import json
 import os
 import unittest
 from unittest.mock import patch
+from urllib.error import HTTPError
 from uuid import uuid4
 
 from backend.app import application, guest_owner
@@ -101,3 +102,34 @@ class ChunkSelectionTests(unittest.TestCase):
         self.assertEqual(self.call()[0], 401)
         self.db.assert_not_called()
         self.http.assert_not_called()
+
+    def test_quota_wait_and_category_reach_client_without_account_details(self):
+        for message, retry, expected, quota in [
+            ("Account private_org on tokens per minute (TPM). Limit 8000, Used 7000, "
+             "Requested 1800. Please try again in 4.2s.", "3", "5", "tokens per minute"),
+            ("on requests per day (RPD). Please try again in 2h1m3s.", None, "7263", "requests per day"),
+            ("Quota exhausted", "12", "12", "rate"),
+            ("Quota exhausted", None, None, "rate"),
+        ]:
+            with self.subTest(message=message, retry=retry):
+                body = io.BytesIO(json.dumps({"error": {"message": message}}).encode())
+                self.http.side_effect = HTTPError("test", 429, "quota", {"Retry-After": retry}, body)
+                response = {}
+                def capture(status, headers):
+                    response.update(status=status, headers=dict(headers))
+                data = json.loads(application(self.env, capture)[0])
+                self.assertTrue(response["status"].startswith("429 "))
+                self.assertEqual(response["headers"].get("Retry-After"), expected)
+                self.assertIn(quota, data["error"])
+                self.assertNotIn("private_org", data["error"])
+
+    def test_oversized_request_reported_as_429_uses_smaller_payload(self):
+        message = {"error": {"message": "on tokens per minute (TPM). Limit 8,000, Requested 9,500."}}
+        large = HTTPError("test", 429, "quota", {}, io.BytesIO(json.dumps(message).encode()))
+        def first_too_large(request, timeout):
+            if self.http.call_count == 1:
+                raise large
+            return self.groq(request, timeout)
+        self.http.side_effect = first_too_large
+        self.assertEqual(self.call()[0], 200)
+        self.assertEqual(self.http.call_count, 2)
