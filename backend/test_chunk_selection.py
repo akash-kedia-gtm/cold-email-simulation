@@ -7,8 +7,7 @@ from urllib.error import HTTPError
 from uuid import uuid4
 
 from backend.app import application, guest_owner
-from backend.chunk_selection import catalogue, pack_groups, validate
-from backend.lead_import import ApiError
+from backend.chunk_selection import catalogue, pack_groups, parse_decisions
 
 
 def unpack_groups(inputs):
@@ -132,10 +131,14 @@ class ChunkSelectionTests(unittest.TestCase):
         for line in ("1 | none No matching chunk", "1 | none ? No function supplied",
                      "1 | none 9999 Wrong duties", "1 | none 9", "1 | none 9 No matching chunk",
                      "1 | none 9 country Wrong territory"):
-            with self.subTest(line=line), self.assertRaises(ApiError):
-                validate(line, known, by_id)
+            with self.subTest(line=line):
+                rows, issue = parse_decisions(line, known, by_id)
+                self.assertEqual(rows, [])
+                self.assertIsNotNone(issue)
         unknown = [{"department": None, "rows": 1}]
-        self.assertEqual(validate("1 | none ? No function supplied", unknown, by_id)[1], [])
+        rows, issue = parse_decisions("1 | none ? No function supplied", unknown, by_id)
+        self.assertEqual(rows[0]["matches"], [])
+        self.assertIsNone(issue)
 
     def test_directory_titles_roundtrip(self):
         _, directory, chunks, _ = catalogue()
@@ -198,8 +201,9 @@ class ChunkSelectionTests(unittest.TestCase):
         answer = ("4 | none ? Missing function.\n"
                   "2-3,5 | proxy 2 Adjacent industry. | direct 1 Shared duties. | note Ambiguous title.\n"
                   "1 | direct 1 Comparable scope.")
-        rows, ids = validate(answer, groups, by_id)
-        self.assertEqual(ids, [first, second])
+        rows, issue = parse_decisions(answer, groups, by_id)
+        self.assertIsNone(issue)
+        self.assertEqual(rows[0]["matches"][0]["chunk_id"], first)
         self.assertEqual([row["lead_count"] for row in rows], [g["rows"] for g in groups])
         self.assertEqual([m["chunk_id"] for m in rows[1]["matches"]], [second, first])
         self.assertEqual(rows[2]["note"], "Ambiguous title.")
@@ -210,8 +214,23 @@ class ChunkSelectionTests(unittest.TestCase):
                     "0-5 | none Unknown.", "1-6 | none Unknown.", "1-5 | direct 99 Unknown.",
                     "1-5 | direct 1 A. | proxy 1 B.", "1-5 | note Ambiguous.",
                     "1-5 | none Unknown. | direct 1 B.", "1-5 | proxy 2"):
-            with self.subTest(bad=bad), self.assertRaises(ApiError):
-                validate(bad, groups, by_id)
+            with self.subTest(bad=bad):
+                self.assertIsNotNone(parse_decisions(bad, groups, by_id)[1])
+
+    def test_independent_decisions_survive_bad_and_conflicting_choices(self):
+        groups = [{"rows": 1}] * 4
+        answer = ("Group 1: DIRECT: #9 Shared scope.\n"
+                  "| 1 | direct 9 Shared scope. |\n"
+                  "2,3 | proxy 4 Different sector.\n"
+                  "3 | direct 9 Shared scope.\n"
+                  "4 | direct 999 Unlisted reference.")
+        rows, issue = parse_decisions(answer, groups, catalogue()[2])
+        self.assertEqual([row["group_index"] for row in rows], [0, 1])
+        self.assertIn("line 4, group 3", issue)
+        self.assertIn("different decisions", issue)
+        missing, issue = parse_decisions("1 | direct 1 Good.\nambiguous continuation", groups, catalogue()[2])
+        self.assertEqual(missing, [])
+        self.assertIn("line 2", issue)
 
     def test_stale_snapshot_empty_input_missing_key_and_auth(self):
         self.assertEqual(self.call("offset=1&snapshot=stale")[0], 409)

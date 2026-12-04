@@ -172,7 +172,9 @@ def ask_groq(prompt, directory, groups, model, key):
                    "group_defaults. An explicit null means unknown.")
     inputs = {"chunk_index": index, **packed}
     prompt += ("\nWrite decisions directly in ascending group-number order. Use short evidence phrases. "
-               "End each decision line with a newline.")
+               "End each decision line with a newline. Put a pipe immediately after the group reference. "
+               "Format example using illustrative numbers: 1 | direct 4 Shared function and level. "
+               "List nonconsecutive groups with commas. A group can appear on only one line.")
     return groq_completion(prompt, inputs, None, model, key)
 
 
@@ -227,14 +229,16 @@ def groq_completion(prompt, inputs, response_format, model, key, output_budget=N
 
 
 def group_numbers(spec, total):
+    numbers = set()
     for part in spec.split(","):
-        span = re.fullmatch(r"([1-9][0-9]*)(?:\s*[-–]\s*([1-9][0-9]*))?", part.strip())
+        span = re.fullmatch(r"([1-9][0-9]{0,8})(?:\s*[-–]\s*([1-9][0-9]{0,8}))?", part.strip())
         if not span:
-            raise ValueError
+            raise ValueError("Expected a lead-group number before the first |.")
         start, end = int(span[1]), int(span[2] or span[1])
         if not 1 <= start <= end <= total:
-            raise ValueError
-        yield from range(start, end + 1)
+            raise ValueError(f"Expected an increasing group range within 1–{total}.")
+        numbers.update(range(start, end + 1))
+    return sorted(numbers)
 
 
 def read_choices(fields, chunk_ids):
@@ -243,77 +247,110 @@ def read_choices(fields, chunk_ids):
     for field in fields:
         parts = field.split(None, 1)
         if len(parts) != 2:
-            raise ValueError
-        kind, detail = parts[0].lower(), parts[1].strip()
-        if kind == "none" and len(fields) == 1:
+            raise ValueError("A choice needs a decision and its supporting details.")
+        kind, detail = parts[0].lower().rstrip(":"), parts[1].strip()
+        if kind == "none":
+            if len(fields) != 1:
+                raise ValueError("A rejection cannot be combined with another choice.")
             comparison = detail.split(None, 1)
             if len(comparison) != 2 or (comparison[0] != "?" and comparison[0] not in chunk_ids):
-                raise ApiError(502, "Groq rejected a group without identifying the closest chunk and its mismatch. Resume selection.")
+                raise ValueError("The rejection needs a listed comparison chunk and a mismatch.")
             if comparison[0] != "?":
                 field, _, reason = comparison[1].partition(" ")
                 if field not in ("work", "seniority", "industry", "country") or not reason.strip():
-                    raise ApiError(502, "Groq rejected a candidate without naming a conflicting dimension and reason. Resume selection.")
+                    raise ValueError("The rejection needs a conflicting dimension and reason.")
             return [], comparison[1], comparison[0]
-        if kind == "note" and not note:
+        if kind == "note":
+            if note and note != detail:
+                raise ValueError("The decision contains conflicting notes.")
             note = detail
             continue
+        if kind not in ("direct", "proxy"):
+            raise ValueError("Expected direct, proxy, none or note after |.")
         choice = detail.split(None, 1)
-        if len(choice) != 2:
-            raise ValueError
-        ref, reason = choice
-        if kind not in ("direct", "proxy") or ref not in chunk_ids or ref in matches:
-            raise ValueError
-        matches[ref] = {"chunk_id": chunk_ids[ref], "fit": kind, "reason": reason.strip()}
+        ref = choice[0].removeprefix("#").removesuffix(":")
+        if ref not in chunk_ids:
+            raise ValueError(f"Expected a chunk reference from 1 to {len(chunk_ids)}.")
+        if len(choice) != 2 or not choice[1].strip():
+            raise ValueError(f"Chunk {ref} has no supporting reason.")
+        match = {"chunk_id": chunk_ids[ref], "fit": kind, "reason": choice[1].strip()}
+        if ref in matches and matches[ref] != match:
+            raise ValueError(f"Chunk {ref} has conflicting choices on the same line.")
+        matches[ref] = match
     if not matches:
-        raise ValueError
+        raise ValueError("The line needs a chunk selection or a supported no-match decision.")
     return list(matches.values()), note, None
 
 
-def validate(answer, groups, by_id, *, partial=False):
+def group_record(number, source, matches, note, rejected_ref, by_id, chunk_ids):
+    if rejected_ref == "?":
+        unknown = {"", "unknown", "unspecified", "n/a", "not specified"}
+        if any(str(source.get(field) or "").strip().casefold() not in unknown
+               for field in ("department", "role", "job_title")):
+            raise ValueError("A function was supplied. The rejection must compare a listed chunk.")
+    elif rejected_ref:
+        chunk = by_id[chunk_ids[rejected_ref]]
+        field, _, reason = note.partition(" ")
+        value = source.get(field)
+        if field != "work" and value and str(value).strip().casefold() == chunk[field].strip().casefold():
+            raise ValueError(f"The rejection cites {field}, but both values agree.")
+        label = " · ".join(chunk[key] for key in ("department", "seniority", "industry", "country"))
+        note = f"Closest chunk considered ({label}). {reason.strip()}"
+    capacity = sum(by_id[m["chunk_id"]]["persona_count"] for m in matches)
+    count = source["rows"]
+    if matches and capacity < count:
+        note = f"{note} Selected chunks contain at most {capacity} personas for {count} leads.".strip()
+    return {"group_index": number - 1, "lead_count": count, "matches": [dict(m) for m in matches], "note": note}
+
+
+def parse_decisions(answer, groups, by_id, *, truncated=False):
     chunk_ids = {str(i): cid for i, cid in enumerate(by_id, 1)}
-    records = {}
+    records, blocked = {}, set()
+    issue = None
     lines = answer.strip().splitlines()
-    if lines and lines[0].strip().lower() in ("```", "```text", "```plaintext"):
-        if lines[-1].strip() == "```" and len(lines) > 1:
-            lines = lines[1:-1]
-        elif partial:
-            lines = lines[1:]
-    try:
-        for line in lines:
-            if not line.strip():
-                continue
-            group_spec, *fields = [part.strip() for part in line.split("|")]
+    first = 1
+    if lines and re.fullmatch(r"```(?:text|plaintext|markdown)?", lines[0].strip(), re.I):
+        if truncated or lines[-1].strip() == "```":
+            lines = lines[1:-1] if lines[-1].strip() == "```" else lines[1:]
+            first += 1
+    for line_no, raw in enumerate(lines, first):
+        line = raw.strip()
+        if not line:
+            continue
+        line = re.sub(r"^(?:[-*]\s+|•\s*)", "", line).strip()
+        line = line.removeprefix("|").removesuffix("|").strip()
+        line = re.sub(r"^groups?\s+", "", line, flags=re.I)
+        # Some replies use a colon after the group number and pipes between choices.
+        line = re.sub(r"^([0-9][0-9,\s–-]*)\s*:\s*", r"\1 | ", line, count=1)
+        spec, *fields = [part.strip() for part in line.split("|")]
+        try:
+            numbers = group_numbers(spec, len(groups))
+        except ValueError as exc:
+            # An unaddressable line could conflict with any of the other decisions.
+            return [], f"Reply line {line_no}: {exc}"
+        try:
             matches, note, rejected_ref = read_choices(fields, chunk_ids)
-            capacity = sum(by_id[match["chunk_id"]]["persona_count"] for match in matches)
-            for number in group_numbers(group_spec, len(groups)):
-                if number in records:
-                    raise ValueError
-                count = groups[number - 1]["rows"]
-                group_note = note
-                if rejected_ref == "?":
-                    source = groups[number - 1]
-                    unknown = {"", "unknown", "unspecified", "n/a", "not specified"}
-                    if any(str(source.get(field) or "").strip().casefold() not in unknown
-                           for field in ("department", "role", "job_title")):
-                        raise ApiError(502, f"Groq skipped the comparison for lead group {number}, which has role information. Resume selection.")
-                elif rejected_ref:
-                    chunk = by_id[chunk_ids[rejected_ref]]
-                    field, _, reason = note.partition(" ")
-                    value = groups[number - 1].get(field)
-                    if field != "work" and value and str(value).strip().casefold() == chunk[field].strip().casefold():
-                        raise ApiError(502, f"Groq cited a {field} mismatch for group {number}, but both values agree. Resume selection.")
-                    label = " · ".join(chunk[key] for key in ("department", "seniority", "industry", "country"))
-                    group_note = f"Closest chunk considered ({label}). {reason.strip()}"
-                if matches and capacity < count:
-                    group_note = f"{note} Selected chunks contain at most {capacity} personas for {count} leads.".strip()
-                records[number] = {"group_index": number - 1, "lead_count": count,
-                                   "matches": [dict(m) for m in matches], "note": group_note}
-    except ValueError:
-        raise ApiError(502, "Groq returned an invalid chunk decision or repeated a group. Resume selection.") from None
-    if not partial and len(records) != len(groups):
-        raise ApiError(502, f"Groq returned decisions for {len(records)} of {len(groups)} lead groups. Resume selection.")
-    ordered = [records[i] for i in sorted(records)]
-    return ordered, list(dict.fromkeys(m["chunk_id"] for row in ordered for m in row["matches"]))
+        except ValueError as exc:
+            blocked.update(numbers)
+            issue = issue or f"Reply line {line_no}, group {numbers[0]}: {exc}"
+            continue
+        for number in numbers:
+            if number in blocked:
+                continue
+            try:
+                row = group_record(number, groups[number - 1], matches, note, rejected_ref, by_id, chunk_ids)
+                decision = (row, rejected_ref)
+                if number in records and records[number] != decision:
+                    raise ValueError("Two different decisions were returned for this group.")
+                records[number] = decision
+            except ValueError as exc:
+                blocked.add(number)
+                issue = issue or f"Reply line {line_no}, group {number}: {exc}"
+
+    ordered = [records[i][0] for i in sorted(records.keys() - blocked)]
+    if not issue and not truncated and len(ordered) != len(groups):
+        issue = f"Groq returned decisions for {len(ordered)} of {len(groups)} lead groups."
+    return ordered, issue
 
 
 def select_page(audience, offset, previous_snapshot, *, saved_indices=None):
@@ -335,29 +372,33 @@ def select_page(audience, offset, previous_snapshot, *, saved_indices=None):
     remaining = [groups[i] for i in indices]
     next_offset = None
     records, ids = [], []
+    warning = None
     if remaining:
         key = os.environ.get("GROQ_API_KEY", "").strip()
         if not key:
             raise ApiError(503, "Set GROQ_API_KEY on the Python server or restart npm run dev:local to enter it.")
+        cutoff = None
         try:
-            result = ask_groq(prompt, directory, remaining, model, key)
-            records, ids = validate(result, remaining, by_id)
+            answer = ask_groq(prompt, directory, remaining, model, key)
         except RequestTooLarge as exc:
             message = f"Groq rejected the full chunk-selection request for {len(remaining)} lead groups as too large."
             raise ApiError(413, f"{message} {exc}".rstrip()) from None
         except TruncatedAnswer as exc:
-            records, _ = validate(exc.complete_lines, remaining, by_id, partial=True)
-            if saved_indices is None:
-                # The public page cursor cannot represent gaps.
-                prefix = next((i for i, row in enumerate(records) if row["group_index"] != i), len(records))
-                records = records[:prefix]
-            if not records:
-                used = f" ({exc.output_tokens} completion tokens)" if type(exc.output_tokens) is int else ""
-                raise ApiError(502, f"Groq reached its output limit{used} without a complete resumable decision "
-                                    f"for {len(remaining)} lead groups. Resume selection.") from None
-            ids = list(dict.fromkeys(m["chunk_id"] for row in records for m in row["matches"]))
-            if len(records) < len(remaining):
-                next_offset = offset + len(records)
+            cutoff, answer = exc, exc.complete_lines
+        records, warning = parse_decisions(answer, remaining, by_id, truncated=cutoff is not None)
+        if saved_indices is None:
+            # The public page cursor cannot represent gaps.
+            prefix = next((i for i, row in enumerate(records) if row["group_index"] != i), len(records))
+            records = records[:prefix]
+        if not records and cutoff is not None and not warning:
+            used = f" ({cutoff.output_tokens} completion tokens)" if type(cutoff.output_tokens) is int else ""
+            raise ApiError(502, f"Groq reached its output limit{used} without a complete resumable decision "
+                                f"for {len(remaining)} lead groups. Resume selection.")
+        if not records and saved_indices is None:
+            raise ApiError(502, warning or "No consecutive decisions were available. Resume selection.")
+        if len(records) < len(remaining):
+            next_offset = offset + len(records)
+        ids = list(dict.fromkeys(m["chunk_id"] for row in records for m in row["matches"]))
         for row in records:
             row["group_index"] = indices[row["group_index"]]
             row["source"] = groups[row["group_index"]]
@@ -366,4 +407,4 @@ def select_page(audience, offset, previous_snapshot, *, saved_indices=None):
                 match["label"] = " · ".join(chunk[f] for f in ("department", "seniority", "industry", "country"))
     return {"groups": records, "requested_chunk_ids": ids, "model": model,
             "snapshot": snapshot, "index_id": directory["index_id"], "total_groups": len(groups),
-            "total_rows": audience["total_rows"], "next_offset": next_offset}
+            "total_rows": audience["total_rows"], "next_offset": next_offset, "chunk_warning": warning}

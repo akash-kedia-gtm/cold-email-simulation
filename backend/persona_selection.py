@@ -49,6 +49,10 @@ def select_chunks(state):
     page = select_page(state["audience"], len(saved_indices), state["snapshot"], saved_indices=saved_indices)
     state["groups"].extend(dict(g, selected_persona_ids=[]) for g in page["groups"])
     state["snapshot"] = page["snapshot"]
+    if page["chunk_warning"]:
+        state["chunk_warning"] = page["chunk_warning"]
+    else:
+        state.pop("chunk_warning", None)
     state["groups"].sort(key=lambda row: row["group_index"])
     if page["next_offset"] is not None:
         return
@@ -124,6 +128,8 @@ def present(run_id, revision, state):
               "group_count": len(state["groups"]), "chunk_count": len(state["chunks"]),
               "chunks_reviewed": state["chunk_position"], "profile_reviews": state["reviewed"],
               "model": state["model"]}
+    if state.get("chunk_warning"):
+        result["chunk_warning"] = state["chunk_warning"]
     if state["phase"] == "complete":
         result["groups"] = state["groups"]
         result["selected_persona_ids"] = list(dict.fromkeys(

@@ -150,9 +150,32 @@ class PersonaSelectionTests(unittest.TestCase):
                                  "message": {"content": "1-2 | none No matching chunk"}}]}
         with patch("backend.chunk_selection.urlopen", return_value=io.BytesIO(json.dumps(rejected).encode())):
             status, _ = self.call(first["revision"])
-        self.assertEqual(status, 502)
-        self.assertEqual(self.call(-1), (200, first))
-        self.assertEqual(self.call(first["revision"])[1]["phase"], "personas")
+        self.assertEqual(status, 200)
+        _, held = self.call(-1)
+        self.assertEqual((held["phase"], held["group_count"]), ("chunks", 0))
+        self.assertIn("Reply line 1", held["chunk_warning"])
+        _, resumed = self.call(held["revision"])
+        self.assertEqual(resumed["phase"], "personas")
+        self.assertNotIn("chunk_warning", resumed)
+
+    def test_invalid_line_in_a_finished_answer_leaves_only_that_group_pending(self):
+        self.call(-1)
+        reply = {"choices": [{"finish_reason": "stop", "message": {"content":
+                 "1 | direct 1 Comparable scope.\n2 | direct 999 Invalid."}}]}
+        with patch("backend.chunk_selection.urlopen", return_value=io.BytesIO(json.dumps(reply).encode())) as http:
+            status, saved = self.call(0)
+            self.assertEqual((status, saved["phase"], saved["group_count"]), (200, "chunks", 1))
+            self.assertIn("Reply line 2, group 2", saved["chunk_warning"])
+            self.assertEqual(self.call(0), (200, saved))
+            http.assert_called_once()
+        def resume(request, timeout):
+            data = json.loads(json.loads(request.data)["messages"][1]["content"])
+            self.assertEqual(unpack_groups(data), {"1": self.fixture.groups[1]})
+            return self.fixture.groq(request, timeout)
+        with patch("backend.chunk_selection.urlopen", side_effect=resume):
+            _, done = self.call(saved["revision"])
+        self.assertEqual((done["phase"], done["group_count"]), ("personas", 2))
+        self.assertNotIn("chunk_warning", done)
 
     def test_cutoff_can_resume_sparse_groups_without_skipping_or_repeating_one(self):
         self.call(-1)

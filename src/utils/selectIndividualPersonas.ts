@@ -5,6 +5,7 @@ interface Progress {
   simulation_id: string;
   revision: number;
   group_count: number;
+  chunk_warning?: string;
   total_groups: number;
   total_rows: number;
   chunks_reviewed: number;

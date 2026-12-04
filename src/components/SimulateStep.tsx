@@ -101,7 +101,7 @@ export const SimulateStep: React.FC<SimulateStepProps> = ({
           const result = await advanceSelection(campaignId, runId, revision, controller.signal);
           if (controller.signal.aborted) return;
           setSelection(result);
-          if (result.phase === 'complete' || (result.phase === 'chunks' && result.group_count > 0)) return;
+          if (result.phase === 'complete' || (result.phase === 'chunks' && (result.group_count > 0 || result.chunk_warning))) return;
           revision = result.revision;
           fallbackSeconds = 60;
         } catch (cause) {
@@ -176,6 +176,9 @@ export const SimulateStep: React.FC<SimulateStepProps> = ({
           <p className="text-sm text-slate-600" role="status">
             {selection.phase === 'complete' ? `${selection.selected_persona_ids.length} unique personas selected for ${selection.total_rows} uploaded leads across ${selection.total_groups} lead groups.` : progress}
           </p>
+          {selection.phase === 'chunks' && selection.chunk_warning && (
+            <p role="alert" className="text-sm text-amber-700">{selection.chunk_warning}</p>
+          )}
           {selection.phase === 'chunks' && selection.group_count > 0 && (
             <p role="status" className="text-sm text-slate-600">
               Resume to send the {selection.total_groups - selection.group_count} remaining lead groups.
