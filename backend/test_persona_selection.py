@@ -102,6 +102,31 @@ class PersonaSelectionTests(unittest.TestCase):
         for group in data["groups"]:
             self.assertEqual(group["selected_persona_ids"], data["selected_persona_ids"])
 
+    def test_uploaded_title_and_department_reach_both_model_passes(self):
+        groups = self.fixture.groups
+        groups[0].update(job_title="Revenue Lead", role="Revenue Operations")
+        groups[1].update(job_title="Partnerships Lead", role="Business Development")
+        self.fixture.ids = self.fixture.ids[:1]
+        reviewed = []
+
+        def capture(request, timeout):
+            system, message = json.loads(request.data)["messages"]
+            self.assertIn("job_title", system["content"])
+            payload = json.loads(message["content"])
+            if "chunk_index" in payload:
+                self.assertEqual(payload["groups"], groups)
+            else:
+                reviewed.append(payload["lead_group"])
+            return self.fixture.groq(request, timeout)
+
+        with patch("backend.chunk_selection.urlopen", side_effect=capture):
+            status, result = self.call(-1)
+            while status == 200 and result["phase"] != "complete":
+                status, result = self.call(result["revision"])
+        self.assertEqual(status, 200)
+        self.assertEqual(reviewed, groups)
+        self.assertEqual([row["source"] for row in result["groups"]], groups)
+
     def test_invalid_response_does_not_advance_then_resume(self):
         self.call(-1)
         _, first = self.call(0)

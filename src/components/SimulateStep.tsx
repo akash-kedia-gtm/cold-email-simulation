@@ -68,7 +68,7 @@ export const SimulateStep: React.FC<SimulateStepProps> = ({
     return () => { controller.abort(); request.current?.abort(); request.current = null; };
   }, [campaignId, storageKey]);
 
-  async function simulate() {
+  async function simulate(fresh = false) {
     if (request.current) return;
     if (!campaignId) {
       setError('Upload leads to this campaign before running a simulation.');
@@ -79,8 +79,10 @@ export const SimulateStep: React.FC<SimulateStepProps> = ({
     setRunning(true);
     setError('');
     try {
-      const previous = selection?.phase === 'complete' ? null : selection;
-      const runId = previous?.simulation_id ?? (selection ? null : localStorage.getItem(storageKey)) ?? crypto.randomUUID();
+      const startNew = fresh || selection?.phase === 'complete';
+      const previous = startNew ? null : selection;
+      const runId = startNew ? crypto.randomUUID()
+        : previous?.simulation_id ?? localStorage.getItem(storageKey) ?? crypto.randomUUID();
       localStorage.setItem(storageKey, runId);
       let revision = previous?.revision ?? -1;
       setSelection(previous);
@@ -175,14 +177,19 @@ export const SimulateStep: React.FC<SimulateStepProps> = ({
             {selection.phase === 'complete' ? `${selection.selected_persona_ids.length} unique personas selected for ${selection.total_rows} uploaded leads across ${selection.total_groups} lead groups.` : progress}
           </p>
           {errorMessage}
-          <button type="button" onClick={simulate} className="rounded-lg bg-blue-600 px-4 py-2 text-white text-sm font-semibold">
+          <button type="button" onClick={() => simulate()} className="rounded-lg bg-blue-600 px-4 py-2 text-white text-sm font-semibold">
             {complete ? 'Run again' : 'Resume selection'}
           </button>
+          {!complete && (
+            <button type="button" onClick={() => simulate(true)} className="ml-3 rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold">
+              Start new simulation
+            </button>
+          )}
           <ul className="divide-y divide-slate-200">
             {selection.phase === 'complete' && selection.groups.map(group => (
               <li key={group.group_index} className="py-4">
                 <h3 className="font-semibold text-slate-900">
-                  {[group.source.company, group.source.role, group.source.seniority, group.source.location].filter(Boolean).join(' · ') || 'Unspecified lead group'}
+                  {[group.source.company, group.source.job_title, group.source.role, group.source.seniority, group.source.location].filter(Boolean).join(' · ') || 'Unspecified lead group'}
                 </h3>
                 <p className="mt-1 text-xs text-slate-500">{group.lead_count} {group.lead_count === 1 ? 'uploaded lead' : 'uploaded leads'}</p>
                 <details className="mt-2 text-sm text-slate-700">
@@ -221,7 +228,7 @@ export const SimulateStep: React.FC<SimulateStepProps> = ({
 
           <button
             type="button"
-            onClick={simulate}
+            onClick={() => simulate()}
             className="disabled:opacity-50 inline-flex items-center justify-center gap-2 bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold px-6 py-2.5 rounded-lg shadow-sm transition-colors focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 whitespace-nowrap shrink-0"
           >
             <Play className="w-4 h-4 fill-current" />
@@ -476,7 +483,7 @@ export const SimulateStep: React.FC<SimulateStepProps> = ({
         <div className="flex items-center justify-end gap-4">
           <button
             type="button"
-            onClick={simulate}
+            onClick={() => simulate()}
             className="disabled:opacity-50 inline-flex items-center gap-2 bg-white hover:bg-slate-50 text-slate-700 border border-slate-300 font-semibold text-sm px-4 py-2.5 rounded-lg shadow-sm transition-all duration-150 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 whitespace-nowrap shrink-0"
           >
             <RefreshCw className="w-[18px] h-[18px] text-slate-500" />

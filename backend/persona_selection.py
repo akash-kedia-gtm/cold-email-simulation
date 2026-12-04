@@ -5,7 +5,7 @@ import os
 from uuid import UUID
 
 from .chunk_selection import (MODEL, ROOT, STRING, RequestTooLarge, TruncatedAnswer, array,
-                              groq_completion, record, select_page)
+                              groq_completion, lead_group_prompt, record, select_page)
 from .lead_import import ApiError, read_body
 
 BATCH_SIZE = 24
@@ -57,6 +57,7 @@ def select_chunks(state):
 
 
 def assess(source, candidates, prompt, model):
+    prompt = lead_group_prompt(prompt, source)
     key = os.environ.get("GROQ_API_KEY", "").strip()
     if not key:
         raise ApiError(503, "Set GROQ_API_KEY on the Python server to select personas.")

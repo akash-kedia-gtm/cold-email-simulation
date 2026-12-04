@@ -10,7 +10,7 @@ export interface ChunkMatch {
 export interface SelectedGroup {
   group_index: number;
   lead_count: number;
-  source: {company: string | null; role: string | null; seniority: string | null; location: string | null};
+  source: {company: string | null; job_title?: string | null; role: string | null; seniority: string | null; location: string | null};
   matches: ChunkMatch[];
   note: string;
 }

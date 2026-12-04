@@ -66,7 +66,15 @@ class TruncatedAnswer(Exception):
     """The completion budget was exhausted."""
 
 
+def lead_group_prompt(prompt, group):
+    if "job_title" in group:
+        return prompt + ("\n\nThese lead groups also distinguish job_title, the uploaded job title. "
+                         "Read it alongside role, the uploaded department or function, when present.")
+    return prompt
+
+
 def ask_groq(prompt, directory, groups, model, key, output_budget):
+    prompt = lead_group_prompt(prompt, groups[0])
     return groq_completion(prompt, {"chunk_index": directory, "groups": groups}, FORMAT, model, key, output_budget)
 
 
