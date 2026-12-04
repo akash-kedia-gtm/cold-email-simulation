@@ -27,3 +27,24 @@ Supabase saves one row in `public."grouped-sql"` per campaign and combination of
 Header matching ignores case, spaces and punctuation. For example, Sector, Company Industry and Vertical identify industry. Departments, Dept, Job Function and Team identify department. Job Level, Management Level and Seniority Level identify seniority. Person Country, Country/Region and Country of Residence identify contact country. A preferred column takes precedence when populated; otherwise the function tries the next recognized alias for that lead. City and company headquarters country describe different information and are excluded from the country aliases. See the latest audience grouping migration for the complete alias lists.
 
 The Simulate screen can still request lead grouping. The former selection routes return HTTP 410 after grouping, and the screen displays “Lead grouping is complete. Persona selection has been removed.”
+
+## Grouped-row embeddings
+
+From the repository root, use Python 3.9–3.12 and an activated virtual environment for the backend:
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r backend/requirements-embeddings.txt
+npm run dev:local
+```
+
+The first inference downloads the public GTE model into the Hugging Face cache. The Python process loads it once and uses it locally. Set `HF_HOME` to choose a persistent cache directory. The default batch size is 16. Set `GTE_BATCH_SIZE` to 1–128 or `GTE_DEVICE` to e.g. `cpu`, `cuda` or `mps` before starting the backend. Device selection is automatic by default.
+
+Every committed lead upload or edit wakes an in-process worker for its campaign. Pending rows in `public."grouped-sql"` form the durable queue. The local server starts recovery at launch. Other WSGI deployments start it on the first request in each serving process and must allow background threads. The worker checks for pending work and abandoned ten-minute claims when idle. Model loading and inference happen between database transactions.
+
+The `group-v1` input is four labelled lines in the order Industry, Department, Seniority, Country. Blank and recognized missing values appear as `unknown`. Embedded newlines, quotes and backslashes in CSV values use JSON string escaping. The worker hashes those exact UTF-8 bytes with SHA-256. It counts tokens with special tokens, skips inputs exceeding 512 and skips groups with no usable attributes. The saved model is `thenlper/gte-base` at revision `c078288308d8dee004ab72c6191778064285ec0c`. Each ready vector has 768 finite values and unit length.
+
+Each group belongs to a campaign across all of its uploads. `group_number` can change as counts change. A count or rank change preserves the vector. A unique claim token prevents a stale result from being attached to a replacement group. Read vectors only from rows with `embedding_status = 'ready'`. Update the Python constants and the database claim function together when changing the model revision or input template. On startup the worker queues groups with an outdated configuration.
+
+Use the campaign's existing bearer credential with `GET /api/campaigns/{campaign_id}/group-embeddings` for counts by status and per-group errors. `POST` to the same endpoint to retry failed rows. Skipped rows with missing or oversized inputs need an edit to their attributes. To run the model-backed regression test, set `RUN_GTE_TESTS=1` and run `python -m unittest discover -s backend`. The SQL regression fixture is in `backend/tests_sql/group_embeddings.sql`.

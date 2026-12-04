@@ -5,6 +5,7 @@ import logging
 import os
 import re
 from http import HTTPStatus
+from threading import Lock
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
@@ -13,6 +14,21 @@ from wsgiref.simple_server import make_server
 
 
 from .lead_import import ApiError, handle_leads, read_body
+from .group_embeddings import EmbeddingWorker
+
+
+_worker = None
+_worker_lock = Lock()
+
+
+def wake_embeddings(campaign=None):
+    global _worker
+    if not os.environ.get("SUPABASE_URL") or not os.environ.get("SUPABASE_SECRET_KEY"):
+        return
+    with _worker_lock:
+        if _worker is None:
+            _worker = EmbeddingWorker(lambda name, args: database_request("POST", {}, args, "rpc/" + name))
+        _worker.start(campaign)
 
 
 def read_creation(environ):
@@ -119,14 +135,27 @@ def save_email_draft(environ, campaign_id):
 
 def application(environ, start_response):
     try:
+        # WSGI servers may fork after importing this module. Start inside the serving process.
+        if _worker is None:
+            wake_embeddings()
         path = environ["PATH_INFO"]
         allowed = "POST"
-        match = re.fullmatch(r"/api/campaigns/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})/(leads|email-sequence|audience-groups|chunk-selection|persona-selection)", path)
+        match = re.fullmatch(r"/api/campaigns/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})/(leads|email-sequence|audience-groups|group-embeddings|chunk-selection|persona-selection)", path)
         if match and match[2] == "email-sequence":
             allowed = "PUT"
             if environ["REQUEST_METHOD"] != "PUT":
                 raise ApiError(405, "Use PUT to save an email draft.")
             status, result = save_email_draft(environ, match[1])
+        elif match and match[2] == "group-embeddings":
+            allowed = "GET, POST"
+            if environ["REQUEST_METHOD"] not in ("GET", "POST"):
+                raise ApiError(405, "Use GET for status or POST to retry failed embeddings.")
+            retry = environ["REQUEST_METHOD"] == "POST"
+            result = database_request("POST", {}, {"p_campaign": match[1], "p_owner": guest_owner(environ),
+                "p_retry": retry}, "rpc/campaign_embedding_status")
+            if retry:
+                wake_embeddings(match[1])
+            status = 200
         elif match and match[2] in ("audience-groups", "chunk-selection", "persona-selection"):
             grouping_only = match[2] == "audience-groups"
             allowed = "GET" if grouping_only else "POST"
@@ -144,6 +173,8 @@ def application(environ, start_response):
             allowed = "GET, POST, PATCH"
             status, result = handle_leads(environ, match[1], guest_owner(environ),
                 lambda name, params: database_request("POST", {}, params, "rpc/" + name))
+            if environ["REQUEST_METHOD"] in ("POST", "PATCH"):
+                wake_embeddings(match[1])
         elif path == "/api/campaigns":
             if environ["REQUEST_METHOD"] != "POST":
                 raise ApiError(405, "Use POST to create a campaign.")
@@ -163,4 +194,5 @@ def application(environ, start_response):
 
 if __name__ == "__main__":
     with make_server("127.0.0.1", 8000, application) as server:
+        wake_embeddings()
         server.serve_forever()

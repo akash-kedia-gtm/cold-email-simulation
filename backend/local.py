@@ -7,7 +7,7 @@ from pathlib import Path
 from threading import Thread
 from wsgiref.simple_server import make_server
 
-from .app import application
+from .app import application, wake_embeddings
 
 
 def main():
@@ -35,6 +35,7 @@ def main():
         raise SystemExit(f"Could not start the Python API on port 8000: {exc}") from None
 
     with server:
+        wake_embeddings()
         thread = Thread(target=server.serve_forever, daemon=True)
         thread.start()
         try:
