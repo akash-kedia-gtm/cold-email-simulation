@@ -7,10 +7,23 @@ export interface ChunkMatch {
   reason: string;
 }
 
+type LeadGroupSource =
+  | {industry: string | null; department: string | null; seniority: string | null; country: string | null}
+  | {company: string | null; job_title?: string | null; role: string | null; seniority: string | null; location: string | null};
+
+export function leadGroupLabel(source: LeadGroupSource) {
+  if ('department' in source) {
+    return [source.industry ?? 'Unknown industry', source.department ?? 'Unknown department',
+      source.seniority ?? 'Unknown seniority', source.country ?? 'Unknown country'].join(' · ');
+  }
+  return [source.company, source.job_title, source.role, source.seniority, source.location]
+    .filter(Boolean).join(' · ') || 'Unspecified lead group';
+}
+
 export interface SelectedGroup {
   group_index: number;
   lead_count: number;
-  source: {company: string | null; job_title?: string | null; role: string | null; seniority: string | null; location: string | null};
+  source: LeadGroupSource;
   matches: ChunkMatch[];
   note: string;
 }

@@ -18,6 +18,14 @@ The Leads screen posts the raw UTF-8 CSV to `/api/campaigns/{campaign_id}/leads`
 
 Uploads append. Headers match exactly, including case. Blank, repeated, overlong or reserved headers receive stable database identifiers while the grid uses the original labels. Empty cells and leading zeros are preserved, and an email column is optional. The file limit is 16 MiB. PostgreSQL's column limit applies to the union of distinct columns across the shared table.
 
+## Audience grouping
+
+For each new simulation, Supabase groups the campaign's uploaded leads by industry, department, seniority and contact country. Each row contains the four values and a lead count. Missing values appear as null. A lead with multiple departments in one cell contributes once, with the full cell value.
+
+Header matching ignores case, spaces and punctuation. For example, Sector, Company Industry and Vertical identify industry. Departments, Dept, Job Function and Team identify department. Job Level, Management Level and Seniority Level identify seniority. Person Country, Country/Region and Country of Residence identify contact country. A preferred column takes precedence when populated; otherwise the function tries the next recognized alias for that lead. City and company headquarters country describe different information and are excluded from the country aliases. See the latest audience grouping migration for the complete alias lists.
+
+Saved simulations keep their original groups. **Start new simulation** creates a fresh snapshot from the existing uploads.
+
 ## Persona chunk selection
 
 Run `npm run dev:local` from the repository root. After the Supabase key, enter your Groq API key at the hidden terminal prompt. You can also configure `GROQ_API_KEY` in the Python server environment. Press Enter at the Groq prompt to use the other campaign features without a key. Obtain a key at https://console.groq.com/keys. Both secrets stay in the Python process.

@@ -36,9 +36,14 @@ def compact(value):
     return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
 
 
-@lru_cache(maxsize=1)
-def catalogue():
-    prompt = (ROOT / "backend/prompts/select_persona_chunks.md").read_text(encoding="utf-8")
+def prompt_directory(legacy):
+    directory = ROOT / "backend/prompts"
+    return directory / "legacy" if legacy else directory
+
+
+@lru_cache(maxsize=2)
+def catalogue(legacy=False):
+    prompt = (prompt_directory(legacy) / "select_persona_chunks.md").read_text(encoding="utf-8")
     index = json.loads((ROOT / "data/synthetic_personas/index.json").read_text(encoding="utf-8"))
     chunks = index["chunks"]
     by_id = {c["chunk_id"]: c for c in chunks}
@@ -141,7 +146,7 @@ def validate(result, groups, by_id):
 def select_page(audience, offset, previous_snapshot):
     groups = audience["groups"]
     try:
-        prompt, directory, by_id, version = catalogue()
+        prompt, directory, by_id, version = catalogue(legacy=bool(groups and "department" not in groups[0]))
     except (OSError, ValueError, KeyError, TypeError):
         raise ApiError(503, "The persona chunk index could not be loaded.") from None
     model = os.environ.get("GROQ_MODEL") or MODEL

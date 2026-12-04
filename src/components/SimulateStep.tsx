@@ -14,7 +14,7 @@ import {
 import type {SimulationResult} from '../types/campaign';
 
 import {advanceSelection, waitForQuota, type PersonaSelection} from '../utils/selectIndividualPersonas';
-import {SelectionError} from '../utils/selectPersonaChunks';
+import {leadGroupLabel, SelectionError} from '../utils/selectPersonaChunks';
 
 interface SimulateStepProps {
   campaignId: string | null;
@@ -189,7 +189,7 @@ export const SimulateStep: React.FC<SimulateStepProps> = ({
             {selection.phase === 'complete' && selection.groups.map(group => (
               <li key={group.group_index} className="py-4">
                 <h3 className="font-semibold text-slate-900">
-                  {[group.source.company, group.source.job_title, group.source.role, group.source.seniority, group.source.location].filter(Boolean).join(' · ') || 'Unspecified lead group'}
+                  {leadGroupLabel(group.source)}
                 </h3>
                 <p className="mt-1 text-xs text-slate-500">{group.lead_count} {group.lead_count === 1 ? 'uploaded lead' : 'uploaded leads'}</p>
                 <details className="mt-2 text-sm text-slate-700">

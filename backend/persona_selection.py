@@ -4,12 +4,11 @@ import json
 import os
 from uuid import UUID
 
-from .chunk_selection import (MODEL, ROOT, STRING, RequestTooLarge, TruncatedAnswer, array,
-                              groq_completion, lead_group_prompt, record, select_page)
+from .chunk_selection import (MODEL, STRING, RequestTooLarge, TruncatedAnswer, array,
+                              groq_completion, lead_group_prompt, prompt_directory, record, select_page)
 from .lead_import import ApiError, read_body
 
 BATCH_SIZE = 24
-PROMPT = ROOT / "backend/prompts/select_individual_personas.md"
 FORMAT = {"type": "json_schema", "json_schema": {"name": "individual_persona_selection",
           "strict": True, "schema": record(selected_persona_ids=array(STRING))}}
 
@@ -29,16 +28,21 @@ def read_step(environ):
         raise ApiError(400, "Send a valid simulation ID and revision.") from None
 
 
+def persona_prompt(legacy):
+    return (prompt_directory(legacy) / "select_individual_personas.md").read_bytes()
+
+
 def initial_state(audience):
     if not isinstance(audience, dict) or not isinstance(audience.get("groups"), list):
         raise ApiError(503, "Could not read the uploaded lead groups.")
     if not audience["groups"]:
         raise ApiError(422, "Upload leads to this campaign before running a simulation.")
-    return {"phase": "chunks", "audience": audience, "total_rows": audience["total_rows"],
+    legacy = "department" not in audience["groups"][0]
+    return {"phase": "chunks", "audience": audience, "legacy_groups": legacy, "total_rows": audience["total_rows"],
             "total_groups": len(audience["groups"]), "groups": [], "chunks": [],
             "chunk_position": 0, "group_position": 0, "member_position": 0, "reviewed": 0,
             "snapshot": "", "model": os.environ.get("GROQ_MODEL") or MODEL,
-            "prompt_version": hashlib.sha256(PROMPT.read_bytes()).hexdigest()}
+            "prompt_version": hashlib.sha256(persona_prompt(legacy)).hexdigest()}
 
 
 def select_chunks(state):
@@ -144,7 +148,7 @@ def selection_step(environ, campaign, owner, db):
             raise ApiError(409, "Invalid simulation revision. Reopen the simulation.")
         if expected < rev or state["phase"] == "complete":
             return present(run_id, rev, state)
-        prompt = PROMPT.read_bytes()
+        prompt = persona_prompt(state.get("legacy_groups", True))
         if (hashlib.sha256(prompt).hexdigest() != state["prompt_version"]
                 or (os.environ.get("GROQ_MODEL") or MODEL) != state["model"]):
             raise ApiError(409, "The selection settings changed. Start a new simulation.")

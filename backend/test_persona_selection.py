@@ -16,7 +16,7 @@ class SelectionFixture:
     def __init__(self):
         self.runs = {}
         self.owner = guest_owner({"HTTP_AUTHORIZATION": "Bearer " + "ab" * 32})
-        self.groups = [{"company": "Example", "location": "New York", "role": "GTM",
+        self.groups = [{"industry": "Software", "department": "GTM", "country": "USA",
                         "seniority": s, "rows": 2} for s in ("head", "manager")]
         self.chunk, self.empty = list(catalogue()[2])[:2]
         self.ids = sorted(str(uuid4()) for _ in range(BATCH_SIZE + 1))
@@ -48,6 +48,11 @@ class SelectionFixture:
         body = json.loads(request.data)
         system, data = body["messages"]
         data = json.loads(data["content"])
+        source = data["groups"][0] if "chunk_index" in data else data["lead_group"]
+        if "department" in source:
+            assert set(source) == {"industry", "department", "seniority", "country", "rows"}
+            assert "industry, department, seniority and country" in system["content"]
+            assert source in self.groups
         if "chunk_index" in data:
             ids = [self.chunk, self.empty]
             groups = [{"group_index": i, "lead_count": g["rows"], "note": "", "matches": [
@@ -102,8 +107,10 @@ class PersonaSelectionTests(unittest.TestCase):
         for group in data["groups"]:
             self.assertEqual(group["selected_persona_ids"], data["selected_persona_ids"])
 
-    def test_uploaded_title_and_department_reach_both_model_passes(self):
-        groups = self.fixture.groups
+    def test_legacy_run_resumes_with_original_groups_and_prompts(self):
+        groups = self.fixture.groups = [
+            {"company": "Example", "location": "New York", "seniority": level, "rows": 2}
+            for level in ("head", "manager")]
         groups[0].update(job_title="Revenue Lead", role="Revenue Operations")
         groups[1].update(job_title="Partnerships Lead", role="Business Development")
         self.fixture.ids = self.fixture.ids[:1]
@@ -121,6 +128,7 @@ class PersonaSelectionTests(unittest.TestCase):
 
         with patch("backend.chunk_selection.urlopen", side_effect=capture):
             status, result = self.call(-1)
+            self.fixture.runs[(self.campaign, self.fixture.owner, self.run)]["state"].pop("legacy_groups")
             while status == 200 and result["phase"] != "complete":
                 status, result = self.call(result["revision"])
         self.assertEqual(status, 200)
