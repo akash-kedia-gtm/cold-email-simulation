@@ -12,6 +12,14 @@ from backend.lead_import import ApiError
 
 
 def unpack_groups(inputs):
+    if "lead_contexts" in inputs:
+        rows = {}
+        for cells in inputs["lead_contexts"]:
+            context = dict(zip(inputs["context_columns"], cells))
+            fields = {key: context[key] for key in ("department", "seniority", "country")}
+            for ref, cells in context["groups"].items():
+                rows[ref] = {**fields, **dict(zip(inputs["group_columns"], cells))}
+        return dict(sorted(rows.items(), key=lambda item: int(item[0])))
     if "group_columns" not in inputs:
         return inputs["groups"]
     columns = inputs["group_columns"]
@@ -52,7 +60,7 @@ class ChunkSelectionTests(unittest.TestCase):
         self.assertEqual(len(data["chunk_index"]["chunks"]), len(catalogue()[2]))
         refs = list(catalogue()[2])
         ref = refs.index(self.chosen) + 1 if self.chosen in refs else 999
-        reply = f"1-{len(data['groups'])} | direct {ref} Comparable scope."
+        reply = f"1-{len(unpack_groups(data))} | direct {ref} Comparable scope."
         return io.BytesIO(json.dumps({"choices": [{"finish_reason": "stop", "message": {"content": reply}}]}).encode())
 
     def test_one_request_contains_every_group_and_the_complete_index(self):
@@ -99,6 +107,35 @@ class ChunkSelectionTests(unittest.TestCase):
         self.assertEqual(table["group_columns"], ["rows", "industry", "country", "department"])
         self.assertEqual(table["groups"][4], [4, None, None])
 
+    def test_context_groups_and_candidate_dimensions_survive_the_request(self):
+        common = {"country": "India", "seniority": "C-suite", "department": "Human Resources"}
+        self.groups[:] = [{**common, "industry": "IT Services & Consulting", "rows": 28},
+                          {**common, "department": None, "industry": None, "rows": 1},
+                          {**common, "industry": "Insurance", "rows": 23}]
+        self.audience["total_rows"] = 52
+        status, _ = self.call()
+        self.assertEqual(status, 200)
+        payload = json.loads(json.loads(self.http.call_args.args[0].data)["messages"][1]["content"])
+        self.assertEqual(list(unpack_groups(payload).values()), self.groups)
+        self.assertEqual(dict(zip(payload["context_columns"], payload["lead_contexts"][0])), {**common, "groups": {
+            "1": [28, "IT Services & Consulting"], "3": [23, "Insurance"]}})
+        directory = payload["chunk_index"]
+        candidates = [dict(zip(directory["columns"], cells)) for cells in directory["chunks"]]
+        self.assertTrue(any((r["country"], r["department"], r["seniority"], r["industry"]) ==
+                            ("India", "Human Resources", "CXO", "IT Consulting and Systems Integration")
+                            for r in candidates))
+
+    def test_unsubstantiated_no_match_is_not_a_completed_decision(self):
+        known = [{"department": "Human Resources", "seniority": "C-suite", "country": "India", "rows": 28}]
+        by_id = catalogue()[2]
+        for line in ("1 | none No matching chunk", "1 | none ? No function supplied",
+                     "1 | none 9999 Wrong duties", "1 | none 9", "1 | none 9 No matching chunk",
+                     "1 | none 9 country Wrong territory"):
+            with self.subTest(line=line), self.assertRaises(ApiError):
+                validate(line, known, by_id)
+        unknown = [{"department": None, "rows": 1}]
+        self.assertEqual(validate("1 | none ? No function supplied", unknown, by_id)[1], [])
+
     def test_directory_titles_roundtrip(self):
         _, directory, chunks, _ = catalogue()
         for entry in directory["chunks"]:
@@ -130,7 +167,7 @@ class ChunkSelectionTests(unittest.TestCase):
         self.audience["total_rows"] = 1
         def reply():
             return io.BytesIO(json.dumps({"choices": [{"finish_reason": "stop",
-                "message": {"content": "1 | none Insufficient information."}}]}).encode())
+                "message": {"content": "1 | none 1 work Paid advertising duties differ from the supplied commercial role."}}]}).encode())
         self.http.side_effect = lambda *a, **kw: reply()
         status, data = self.call()
         self.assertEqual((status, data["requested_chunk_ids"]), (200, []))
@@ -139,7 +176,7 @@ class ChunkSelectionTests(unittest.TestCase):
         by_id = catalogue()[2]
         first, second = list(by_id)[:2]
         groups = [{"rows": n} for n in (1, 2, 3, 4, 100000)]
-        answer = ("4 | none Missing function.\n"
+        answer = ("4 | none ? Missing function.\n"
                   "2-3,5 | proxy 2 Adjacent industry. | direct 1 Shared duties. | note Ambiguous title.\n"
                   "1 | direct 1 Comparable scope.")
         rows, ids = validate(answer, groups, by_id)

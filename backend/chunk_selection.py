@@ -84,11 +84,12 @@ def catalogue(legacy=False):
         prefix = stem + space
         examples = [titles[i][len(prefix):] for i in indices]
         additional = [t[len(prefix):] for i, t in enumerate(titles) if i not in indices]
-        entries.append([c["chunk_id"], c["summary"], prefix, examples, additional,
+        entries.append([c["chunk_id"], c["department"], c["seniority"], c["industry"], c["country"], c["summary"], prefix, examples, additional,
                         sizes.index(bands), c["company_count"], c["persona_count"]])
     directory = {"index_id": index["index_id"], "company_size_band_sets": sizes,
                  "title_format": "Prepend the row's title_prefix to each example and additional title.",
-                 "columns": ["chunk_id", "summary", "title_prefix", "example_titles", "additional_job_titles",
+                 "columns": ["chunk_id", "department", "seniority", "industry", "country", "summary",
+                             "title_prefix", "example_titles", "additional_job_titles",
                              "size_band_set_index", "company_count", "persona_count"], "chunks": entries}
     version = selection_fingerprint((prompt + compact(directory)).encode())
     return prompt, directory, by_id, version
@@ -106,7 +107,17 @@ def lead_group_prompt(prompt, group):
 
 
 def pack_groups(groups):
-    """Encode rectangular SQL results without repeating column names or frequent trailing values."""
+    """Keep each group reference next to its work context, using the legacy encoding for older rows."""
+    if groups and all(group.keys() == {"rows", "industry", "department", "seniority", "country"} for group in groups):
+        # Keep each lead group's work and location next to the industries that share them.
+        contexts = {}
+        for ref, group in enumerate(groups, 1):
+            key = (group["department"], group["seniority"], group["country"])
+            contexts.setdefault(key, {})[ref] = [group["rows"], group["industry"]]
+        return {"context_columns": ["department", "seniority", "country", "groups"],
+                "group_columns": ["rows", "industry"],
+                "lead_contexts": [[*key, rows] for key, rows in contexts.items()]}
+
     if not groups or any(group.keys() != groups[0].keys() for group in groups):
         # Older checkpoints may contain rows with different sets of fields.
         return {"groups": dict(enumerate(groups, 1))}
@@ -140,7 +151,10 @@ def ask_groq(prompt, directory, groups, model, key):
     index = dict(directory, columns=["chunk_ref", *directory["columns"][1:]],
                  chunks=[[i, *row[1:]] for i, row in enumerate(directory["chunks"], 1)])
     packed = pack_groups(groups)
-    if "group_columns" in packed:
+    if "lead_contexts" in packed:
+        prompt += ("\nEach lead_contexts entry gives the department, seniority and country for every numbered "
+                   "group inside it. That group's two cells give its lead count and employer industry.")
+    elif "group_columns" in packed:
         prompt += ("\nGroup cells follow group_columns in order. Fill omitted trailing cells from "
                    "group_defaults. An explicit null means unknown.")
     inputs = {"chunk_index": index, **packed}
@@ -171,8 +185,13 @@ def groq_completion(prompt, inputs, response_format, model, key, output_budget=N
         return json.loads(content) if response_format is not None else content
     except HTTPError as exc:
         if exc.code == 400:
-            stage = (f"chunk selection for {len(inputs['groups'])} lead groups" if "groups" in inputs
-                     else "individual persona selection")
+            if "lead_contexts" in inputs:
+                count = sum(len(rows) for _, _, _, rows in inputs["lead_contexts"])
+                stage = f"chunk selection for {count} lead groups"
+            elif "groups" in inputs:
+                stage = f"chunk selection for {len(inputs['groups'])} lead groups"
+            else:
+                stage = "individual persona selection"
             raise groq_bad_request(exc, stage) from None
         if exc.code in (401, 403):
             raise ApiError(503, "Groq denied access. Check the server’s Groq API key and model permissions.") from None
@@ -207,7 +226,14 @@ def read_choices(fields, chunk_ids):
             raise ValueError
         kind, detail = parts[0].lower(), parts[1].strip()
         if kind == "none" and len(fields) == 1:
-            return [], detail
+            comparison = detail.split(None, 1)
+            if len(comparison) != 2 or (comparison[0] != "?" and comparison[0] not in chunk_ids):
+                raise ApiError(502, "Groq rejected a group without identifying the closest chunk and its mismatch. Resume selection.")
+            if comparison[0] != "?":
+                field, _, reason = comparison[1].partition(" ")
+                if field not in ("work", "seniority", "industry", "country") or not reason.strip():
+                    raise ApiError(502, "Groq rejected a candidate without naming a conflicting dimension and reason. Resume selection.")
+            return [], comparison[1], comparison[0]
         if kind == "note" and not note:
             note = detail
             continue
@@ -220,7 +246,7 @@ def read_choices(fields, chunk_ids):
         matches[ref] = {"chunk_id": chunk_ids[ref], "fit": kind, "reason": reason.strip()}
     if not matches:
         raise ValueError
-    return list(matches.values()), note
+    return list(matches.values()), note, None
 
 
 def validate(answer, groups, by_id):
@@ -234,13 +260,27 @@ def validate(answer, groups, by_id):
             if not line.strip():
                 continue
             group_spec, *fields = [part.strip() for part in line.split("|")]
-            matches, note = read_choices(fields, chunk_ids)
+            matches, note, rejected_ref = read_choices(fields, chunk_ids)
             capacity = sum(by_id[match["chunk_id"]]["persona_count"] for match in matches)
             for number in group_numbers(group_spec, len(groups)):
                 if number in records:
                     raise ValueError
                 count = groups[number - 1]["rows"]
                 group_note = note
+                if rejected_ref == "?":
+                    source = groups[number - 1]
+                    unknown = {"", "unknown", "unspecified", "n/a", "not specified"}
+                    if any(str(source.get(field) or "").strip().casefold() not in unknown
+                           for field in ("department", "role", "job_title")):
+                        raise ApiError(502, f"Groq skipped the comparison for lead group {number}, which has role information. Resume selection.")
+                elif rejected_ref:
+                    chunk = by_id[chunk_ids[rejected_ref]]
+                    field, _, reason = note.partition(" ")
+                    value = groups[number - 1].get(field)
+                    if field != "work" and value and str(value).strip().casefold() == chunk[field].strip().casefold():
+                        raise ApiError(502, f"Groq cited a {field} mismatch for group {number}, but both values agree. Resume selection.")
+                    label = " · ".join(chunk[key] for key in ("department", "seniority", "industry", "country"))
+                    group_note = f"Closest chunk considered ({label}). {reason.strip()}"
                 if matches and capacity < count:
                     group_note = f"{note} Selected chunks contain at most {capacity} personas for {count} leads.".strip()
                 records[number] = {"group_index": number - 1, "lead_count": count,

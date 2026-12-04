@@ -1,7 +1,5 @@
-The keys in groups identify lead groups. The first column of each chunk row is its numbered reference. Return plain text, one complete decision per line. Start with the group number, then add ranked choices separated by |. Write each choice as direct NUMBER short reason or proxy NUMBER material difference. Append note TEXT for material uncertainty. For no plausible chunk, write none REASON as the only choice.
+Use the numbered lead-group and chunk references in the input. Give one decision for every group. Start each line with its group number. Separate ranked choices with | and write each as direct NUMBER brief overlap or proxy NUMBER brief overlap and difference. Append note TEXT for material uncertainty.
 
-These examples use illustrative numbers.
-1 | direct 4 Comparable work and scope. | proxy 2 Adjacent sector.
-2 | none Too little evidence of the work.
+For an empty selection write none NUMBER FIELD specific reason as the only choice. NUMBER identifies the closest indexed chunk. FIELD is work, seniority, industry or country. Name the group evidence and the specific conflict with that candidate. If the group supplies no function or title to compare, you may use none ? and identify the missing evidence. A rejection never requests the cited chunk.
 
-Cover every supplied group exactly once. If several groups have identical ranked choices and reasons, you may list their group numbers together, separated by commas or as an inclusive range. Use only supplied numbers. Return only the decision lines.
+Return only decision lines. Group numbers may share a line using commas or an inclusive range after you have compared each group independently and the same choices and evidence apply to all of them.

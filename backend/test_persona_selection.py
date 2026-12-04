@@ -56,7 +56,7 @@ class SelectionFixture:
             assert source in self.groups
         if "chunk_index" in data:
             assert "response_format" not in body
-            content = f"1-{len(data['groups'])} | direct 1 Comparable scope. | direct 2 Comparable duties."
+            content = f"1-{len(unpack_groups(data))} | direct 1 Comparable scope. | direct 2 Comparable duties."
         else:
             assert 'public."uploaded-leads"' in system["content"] and "persona_id" in system["content"]
             assert set(data) == {"lead_group", "candidates"}
@@ -142,6 +142,16 @@ class PersonaSelectionTests(unittest.TestCase):
         self.assertEqual(self.call(-1)[1], first)
         self.fixture.bad_id = None
         self.assertEqual(self.call(first["revision"])[1]["profile_reviews"], BATCH_SIZE)
+
+    def test_blanket_rejection_leaves_the_chunk_checkpoint_available(self):
+        _, first = self.call(-1)
+        rejected = {"choices": [{"finish_reason": "stop",
+                                 "message": {"content": "1-2 | none No matching chunk"}}]}
+        with patch("backend.chunk_selection.urlopen", return_value=io.BytesIO(json.dumps(rejected).encode())):
+            status, _ = self.call(first["revision"])
+        self.assertEqual(status, 502)
+        self.assertEqual(self.call(-1), (200, first))
+        self.assertEqual(self.call(first["revision"])[1]["phase"], "personas")
 
     def test_access_and_empty_audience(self):
         self.call(-1)
