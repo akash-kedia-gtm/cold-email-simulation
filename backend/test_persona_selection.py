@@ -48,26 +48,24 @@ class SelectionFixture:
         body = json.loads(request.data)
         system, data = body["messages"]
         data = json.loads(data["content"])
-        source = data["groups"][0] if "chunk_index" in data else data["lead_group"]
+        source = data["groups"]["1"] if "chunk_index" in data else data["lead_group"]
         if "department" in source:
             assert set(source) == {"industry", "department", "seniority", "country", "rows"}
             assert "industry, department, seniority and country" in system["content"]
             assert source in self.groups
         if "chunk_index" in data:
-            ids = [self.chunk, self.empty]
-            groups = [{"group_index": i, "lead_count": g["rows"], "note": "", "matches": [
-                {"chunk_id": cid, "fit": "direct", "reason": "Comparable scope."} for cid in ids]}
-                for i, g in enumerate(data["groups"])]
-            answer = {"groups": groups, "requested_chunk_ids": ids}
+            assert "response_format" not in body
+            content = f"1-{len(data['groups'])} | direct 1 Comparable scope. | direct 2 Comparable duties."
         else:
             assert 'public."uploaded-leads"' in system["content"] and "persona_id" in system["content"]
             assert set(data) == {"lead_group", "candidates"}
             ids = [p["persona_id"] for p in data["candidates"]]
             level = data["lead_group"]["seniority"]
             self.reviews.extend((level, pid) for pid in ids)
-            answer = {"selected_persona_ids": [self.bad_id] if self.bad_id else ids[:1]}
+            assert body["response_format"]["json_schema"]["strict"]
+            content = json.dumps({"selected_persona_ids": [self.bad_id] if self.bad_id else ids[:1]})
         return io.BytesIO(json.dumps({"choices": [{"finish_reason": "stop", "message": {
-            "content": json.dumps(answer)}}]}).encode())
+            "content": content}}]}).encode())
 
 
 class PersonaSelectionTests(unittest.TestCase):
@@ -121,7 +119,7 @@ class PersonaSelectionTests(unittest.TestCase):
             self.assertIn("job_title", system["content"])
             payload = json.loads(message["content"])
             if "chunk_index" in payload:
-                self.assertEqual(payload["groups"], groups)
+                self.assertEqual(list(payload["groups"].values()), groups)
             else:
                 reviewed.append(payload["lead_group"])
             return self.fixture.groq(request, timeout)

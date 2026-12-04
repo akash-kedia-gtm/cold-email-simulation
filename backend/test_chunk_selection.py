@@ -7,7 +7,8 @@ from urllib.error import HTTPError
 from uuid import uuid4
 
 from backend.app import application, guest_owner
-from backend.chunk_selection import catalogue
+from backend.chunk_selection import catalogue, validate
+from backend.lead_import import ApiError
 
 
 class ChunkSelectionTests(unittest.TestCase):
@@ -34,18 +35,16 @@ class ChunkSelectionTests(unittest.TestCase):
         body = json.loads(request.data)
         self.assertEqual(request.full_url, "https://api.groq.com/openai/v1/chat/completions")
         self.assertEqual(request.get_header("Authorization"), "Bearer fixture")
-        self.assertTrue(body["response_format"]["json_schema"]["strict"])
+        self.assertNotIn("response_format", body)
         system, user = body["messages"]
         self.assertIn('public."uploaded-leads"', system["content"])
         self.assertNotIn("Acme", system["content"])
         data = json.loads(user["content"])
         self.assertEqual(len(data["chunk_index"]["chunks"]), len(catalogue()[2]))
-        rows = [{"group_index": i, "lead_count": g["rows"], "matches": [
-            {"chunk_id": self.chosen, "fit": "direct", "reason": "Comparable scope."}], "note": ""}
-            for i, g in enumerate(data["groups"])]
-        result = {"groups": rows, "requested_chunk_ids": [self.chosen]}
-        return io.BytesIO(json.dumps({"choices": [{"finish_reason": "stop",
-            "message": {"content": json.dumps(result)}}]}).encode())
+        refs = list(catalogue()[2])
+        ref = refs.index(self.chosen) + 1 if self.chosen in refs else 999
+        reply = f"1-{len(data['groups'])} | direct {ref} Comparable scope."
+        return io.BytesIO(json.dumps({"choices": [{"finish_reason": "stop", "message": {"content": reply}}]}).encode())
 
     def test_one_request_contains_every_group_and_the_complete_index(self):
         status, data = self.call()
@@ -56,8 +55,10 @@ class ChunkSelectionTests(unittest.TestCase):
         body = json.loads(self.http.call_args.args[0].data)
         self.assertNotIn("max_completion_tokens", body)
         inputs = json.loads(body["messages"][1]["content"])
-        self.assertEqual(inputs["groups"], self.groups)
-        self.assertEqual(inputs["chunk_index"], catalogue(legacy=True)[1])
+        self.assertEqual(inputs["groups"], {str(i): g for i, g in enumerate(self.groups, 1)})
+        index = inputs["chunk_index"]
+        self.assertEqual(index["columns"][0], "chunk_ref")
+        self.assertEqual(index["chunks"], [[i, *row[1:]] for i, row in enumerate(catalogue(True)[1]["chunks"], 1)])
         self.assertEqual(data["requested_chunk_ids"], [self.chosen])
         self.assertIsNone(data["next_offset"])
         self.assertEqual([r["source"] for r in data["groups"]], self.groups)
@@ -69,7 +70,7 @@ class ChunkSelectionTests(unittest.TestCase):
         self.assertEqual(status, 200)
         self.http.assert_called_once()
         body = json.loads(self.http.call_args.args[0].data)
-        self.assertEqual(json.loads(body["messages"][1]["content"])["groups"], self.groups[6:])
+        self.assertEqual(list(json.loads(body["messages"][1]["content"])["groups"].values()), self.groups[6:])
         self.assertIsNone(result["next_offset"])
         self.assertEqual([r["group_index"] for r in result["groups"]], list(range(6, 114)))
         self.assertEqual([r["lead_count"] for r in result["groups"]], [r["rows"] for r in self.groups[6:]])
@@ -104,13 +105,33 @@ class ChunkSelectionTests(unittest.TestCase):
         self.groups[:] = self.groups[:1]
         self.audience["total_rows"] = 1
         def reply():
-            result = {"groups": [{"group_index": 0, "lead_count": 1, "matches": [],
-                                  "note": "Insufficient information."}], "requested_chunk_ids": []}
             return io.BytesIO(json.dumps({"choices": [{"finish_reason": "stop",
-                "message": {"content": json.dumps(result)}}]}).encode())
+                "message": {"content": "1 | none Insufficient information."}}]}).encode())
         self.http.side_effect = lambda *a, **kw: reply()
         status, data = self.call()
         self.assertEqual((status, data["requested_chunk_ids"]), (200, []))
+
+    def test_compact_decisions_are_complete_ranked_and_mapped_by_explicit_reference(self):
+        by_id = catalogue()[2]
+        first, second = list(by_id)[:2]
+        groups = [{"rows": n} for n in (1, 2, 3, 4, 100000)]
+        answer = ("4 | none Missing function.\n"
+                  "2-3,5 | proxy 2 Adjacent industry. | direct 1 Shared duties. | note Ambiguous title.\n"
+                  "1 | direct 1 Comparable scope.")
+        rows, ids = validate(answer, groups, by_id)
+        self.assertEqual(ids, [first, second])
+        self.assertEqual([row["lead_count"] for row in rows], [g["rows"] for g in groups])
+        self.assertEqual([m["chunk_id"] for m in rows[1]["matches"]], [second, first])
+        self.assertEqual(rows[2]["note"], "Ambiguous title.")
+        self.assertIn("at most", rows[4]["note"])
+        self.assertEqual(rows[3]["matches"], [])
+        self.assertEqual(rows[3]["note"], "Missing function.")
+        for bad in ("", "1 | direct 1 Missing group", "1,1-5 | none Unknown.",
+                    "0-5 | none Unknown.", "1-6 | none Unknown.", "1-5 | direct 99 Unknown.",
+                    "1-5 | direct 1 A. | proxy 1 B.", "1-5 | note Ambiguous.",
+                    "1-5 | none Unknown. | direct 1 B.", "1-5 | proxy 2"):
+            with self.subTest(bad=bad), self.assertRaises(ApiError):
+                validate(bad, groups, by_id)
 
     def test_stale_snapshot_empty_input_missing_key_and_auth(self):
         self.assertEqual(self.call("offset=1&snapshot=stale")[0], 409)

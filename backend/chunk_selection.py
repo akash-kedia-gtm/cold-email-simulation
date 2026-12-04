@@ -2,6 +2,7 @@
 import hashlib
 import json
 import os
+import re
 from functools import lru_cache
 from pathlib import Path
 from urllib.error import HTTPError, URLError
@@ -13,7 +14,6 @@ from .lead_import import ApiError
 ROOT = Path(__file__).resolve().parents[1]
 MODEL = "openai/gpt-oss-20b"
 STRING = {"type": "string"}
-INTEGER = {"type": "integer"}
 
 
 def record(**fields):
@@ -25,12 +25,6 @@ def array(item):
     return {"type": "array", "items": item}
 
 
-MATCH = record(chunk_id=STRING, fit={"type": "string", "enum": ["direct", "proxy"]}, reason=STRING)
-GROUP = record(group_index=INTEGER, lead_count=INTEGER, matches=array(MATCH), note=STRING)
-FORMAT = {"type": "json_schema", "json_schema": {"name": "chunk_selection", "strict": True,
-          "schema": record(groups=array(GROUP), requested_chunk_ids=array(STRING))}}
-
-
 def compact(value):
     return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
 
@@ -38,6 +32,11 @@ def compact(value):
 # Saved runs pin the prompt bytes, including the encoded directory in pass one.
 # These exact editorial revisions keep the previous selection criteria and IDs.
 EQUIVALENT_PROMPT_HASHES = {
+    # New wire format, same grouping criteria and canonical catalogue.
+    "4d69d0cedb631ad9e1d60eeaea8c2a463cf8a0a1ae7032532401f9843080361a":
+        "898fdc13c35538dc4421c7ad06ac95e7b39f8e22a8f4c838a9dec66c206dc4cd",
+    "c545ae95182aba99a1de45ec7d30e98d4b47fa90f4f84ebe3a93759be3033c05":
+        "53bf53b9070fd3cd16667e5fe7e250d922a5ca2c683e0422d0918de7f58ceadc",
     "d26d531ec40ff0d8cf4f7e10159bb68b1dfc1b454c86838806ebaff95e01d3d7":
         "898fdc13c35538dc4421c7ad06ac95e7b39f8e22a8f4c838a9dec66c206dc4cd",
     "71ce1c53eeaff136f0d76295f6bfcdce02e3f2da6e3939afa62e5b9e36279798":
@@ -60,6 +59,7 @@ def prompt_directory(legacy):
 @lru_cache(maxsize=2)
 def catalogue(legacy=False):
     prompt = (prompt_directory(legacy) / "select_persona_chunks.md").read_text(encoding="utf-8")
+    prompt += "\n" + (ROOT / "backend/prompts/chunk_decision_format.md").read_text(encoding="utf-8")
     index = json.loads((ROOT / "data/synthetic_personas/index.json").read_text(encoding="utf-8"))
     chunks = index["chunks"]
     by_id = {c["chunk_id"]: c for c in chunks}
@@ -106,14 +106,19 @@ def lead_group_prompt(prompt, group):
 
 def ask_groq(prompt, directory, groups, model, key):
     prompt = lead_group_prompt(prompt, groups[0])
-    return groq_completion(prompt, {"chunk_index": directory, "groups": groups}, FORMAT, model, key)
+    # Use the canonical catalogue order for these request-local references.
+    index = dict(directory, columns=["chunk_ref", *directory["columns"][1:]],
+                 chunks=[[i, *row[1:]] for i, row in enumerate(directory["chunks"], 1)])
+    inputs = {"chunk_index": index, "groups": dict(enumerate(groups, 1))}
+    return groq_completion(prompt, inputs, None, model, key)
 
 
 def groq_completion(prompt, inputs, response_format, model, key, output_budget=None):
     payload = {"model": model, "messages": [
         {"role": "system", "content": prompt},
-        {"role": "user", "content": compact(inputs)}],
-        "response_format": response_format}
+        {"role": "user", "content": compact(inputs)}]}
+    if response_format is not None:
+        payload["response_format"] = response_format
     if output_budget is not None:
         payload["max_completion_tokens"] = output_budget
     request = Request("https://api.groq.com/openai/v1/chat/completions",
@@ -126,7 +131,10 @@ def groq_completion(prompt, inputs, response_format, model, key, output_budget=N
             raise TruncatedAnswer
         if choice.get("finish_reason") != "stop":
             raise ValueError("Incomplete selection")
-        return json.loads(choice["message"]["content"])
+        content = choice["message"]["content"]
+        if not isinstance(content, str):
+            raise ValueError("Missing selection")
+        return json.loads(content) if response_format is not None else content
     except HTTPError as exc:
         if exc.code == 400:
             stage = (f"chunk selection for {len(inputs['groups'])} lead groups" if "groups" in inputs
@@ -145,32 +153,70 @@ def groq_completion(prompt, inputs, response_format, model, key, output_budget=N
         raise ApiError(502, "Groq returned an incomplete selection. Please retry.") from None
 
 
-def validate(result, groups, by_id):
+def group_numbers(spec, total):
+    for part in spec.split(","):
+        span = re.fullmatch(r"([1-9][0-9]*)(?:\s*[-–]\s*([1-9][0-9]*))?", part.strip())
+        if not span:
+            raise ValueError
+        start, end = int(span[1]), int(span[2] or span[1])
+        if not 1 <= start <= end <= total:
+            raise ValueError
+        yield from range(start, end + 1)
+
+
+def read_choices(fields, chunk_ids):
+    matches = {}
+    note = ""
+    for field in fields:
+        parts = field.split(None, 1)
+        if len(parts) != 2:
+            raise ValueError
+        kind, detail = parts[0].lower(), parts[1].strip()
+        if kind == "none" and len(fields) == 1:
+            return [], detail
+        if kind == "note" and not note:
+            note = detail
+            continue
+        choice = detail.split(None, 1)
+        if len(choice) != 2:
+            raise ValueError
+        ref, reason = choice
+        if kind not in ("direct", "proxy") or ref not in chunk_ids or ref in matches:
+            raise ValueError
+        matches[ref] = {"chunk_id": chunk_ids[ref], "fit": kind, "reason": reason.strip()}
+    if not matches:
+        raise ValueError
+    return list(matches.values()), note
+
+
+def validate(answer, groups, by_id):
+    chunk_ids = {str(i): cid for i, cid in enumerate(by_id, 1)}
+    records = {}
+    lines = answer.strip().splitlines()
+    if len(lines) >= 2 and lines[0].strip().lower() in ("```", "```text", "```plaintext") and lines[-1].strip() == "```":
+        lines = lines[1:-1]
     try:
-        records = result["groups"]
-        if not isinstance(records, list) or len(records) != len(groups):
-            raise ValueError
-        ids = {}
-        for i, (row, source) in enumerate(zip(records, groups)):
-            if (type(row["group_index"]) is not int or row["group_index"] != i
-                    or type(row["lead_count"]) is not int or row["lead_count"] != source["rows"]
-                    or not isinstance(row["matches"], list) or not isinstance(row["note"], str)):
-                raise ValueError
-            seen = set()
-            for match in row["matches"]:
-                cid = match["chunk_id"]
-                if (cid not in by_id or cid in seen or match["fit"] not in ("direct", "proxy")
-                        or not isinstance(match["reason"], str) or not match["reason"].strip()):
+        for line in lines:
+            if not line.strip():
+                continue
+            group_spec, *fields = [part.strip() for part in line.split("|")]
+            matches, note = read_choices(fields, chunk_ids)
+            capacity = sum(by_id[match["chunk_id"]]["persona_count"] for match in matches)
+            for number in group_numbers(group_spec, len(groups)):
+                if number in records:
                     raise ValueError
-                seen.add(cid)
-                ids[cid] = None
-            if not seen and not row["note"].strip():
-                raise ValueError
-        if result["requested_chunk_ids"] != list(ids):
-            raise ValueError
-    except (ValueError, KeyError, TypeError):
-        raise ApiError(502, "Groq returned inconsistent group or chunk references. Please retry.") from None
-    return records, list(ids)
+                count = groups[number - 1]["rows"]
+                group_note = note
+                if matches and capacity < count:
+                    group_note = f"{note} Selected chunks contain at most {capacity} personas for {count} leads.".strip()
+                records[number] = {"group_index": number - 1, "lead_count": count,
+                                   "matches": [dict(m) for m in matches], "note": group_note}
+    except ValueError:
+        raise ApiError(502, "Groq returned an invalid chunk decision or repeated a group. Resume selection.") from None
+    if len(records) != len(groups):
+        raise ApiError(502, f"Groq returned decisions for {len(records)} of {len(groups)} lead groups. Resume selection.")
+    ordered = [records[i] for i in range(1, len(groups) + 1)]
+    return ordered, list(dict.fromkeys(m["chunk_id"] for row in ordered for m in row["matches"]))
 
 
 def select_page(audience, offset, previous_snapshot):
