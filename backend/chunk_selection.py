@@ -33,6 +33,11 @@ def compact(value):
 # Saved runs pin the prompt bytes, including the encoded directory in pass one.
 # These exact editorial revisions keep the previous selection criteria and IDs.
 EQUIVALENT_PROMPT_HASHES = {
+    # The wire references change while saved matches continue to use canonical plan IDs.
+    "c9a6ff2f230a5ad06beb5151b5962503c042b1e4cb870009c102bb6d3695fa68":
+        "4ebf7efe26c8608ff3051d997b8d4e3bbf8169f8b3f7b7cdf2cc253a2992f86a",
+    "f55ca67ca3a2188148842630a72a90d6c3875854bde58786a28889e9a09ddd26":
+        "44ed5e067fbb8ae1cbedaf304a61efb4bd2fb9dc6f49cf645a633a52fa3c9e71",
     # New wire format, same grouping criteria and canonical catalogue.
     "4d69d0cedb631ad9e1d60eeaea8c2a463cf8a0a1ae7032532401f9843080361a":
         "898fdc13c35538dc4421c7ad06ac95e7b39f8e22a8f4c838a9dec66c206dc4cd",
@@ -151,11 +156,18 @@ def pack_groups(groups):
     return {"group_columns": columns, "group_defaults": defaults, "groups": rows}
 
 
-def ask_groq(prompt, directory, groups, model, key):
+def chunk_references(by_id):
+    names = {cid: "/".join(re.sub(r"[^\w]+", "-", chunk[key].casefold()).strip("-")
+                           for key in ("country", "department", "seniority"))
+             for cid, chunk in by_id.items()}
+    counts = Counter(names.values())
+    return {cid: name if counts[name] == 1 else f"{name}/{cid}" for cid, name in names.items()}
+
+
+def ask_groq(prompt, directory, groups, model, key, refs):
     prompt = lead_group_prompt(prompt, groups[0])
-    # Use the canonical catalogue order for these request-local references.
     index = dict(directory, columns=["chunk_ref", *directory["columns"][1:]],
-                 chunks=[[i, *row[1:]] for i, row in enumerate(directory["chunks"], 1)])
+                 chunks=[[refs[row[0]], *row[1:]] for row in directory["chunks"]])
     packed = pack_groups(groups)
     if "lead_contexts" in packed:
         prompt += ("\nEach lead_contexts entry gives the department, seniority and country for every numbered "
@@ -171,10 +183,9 @@ def ask_groq(prompt, directory, groups, model, key):
         prompt += ("\nGroup cells follow group_columns in order. Fill omitted trailing cells from "
                    "group_defaults. An explicit null means unknown.")
     inputs = {"chunk_index": index, **packed}
-    prompt += ("\nWrite decisions directly in ascending group-number order. Use short evidence phrases. "
-               "End each decision line with a newline. Put a pipe immediately after the group reference. "
-               "Format example using illustrative numbers: 1 | direct 4 Shared function and level. "
-               "List nonconsecutive groups with commas. A group can appear on only one line.")
+    prompt += ("\nWrite one newline-terminated decision per group in ascending order. "
+               "Forms: GROUP | direct REF REASON or GROUP | none REF industry REASON. "
+               "Copy REF from chunk_ref. Compare each group's own fields.")
     return groq_completion(prompt, inputs, None, model, key)
 
 
@@ -241,6 +252,24 @@ def group_numbers(spec, total):
     return sorted(numbers)
 
 
+REJECTION_DIMENSIONS = {"work": "work", "department": "work", "function": "work", "role": "work",
+                        "seniority": "seniority", "level": "seniority", "industry": "industry",
+                        "sector": "industry", "country": "country", "geography": "country", "location": "country"}
+
+
+def evidence_words(text):
+    return frozenset(re.findall(r"\w+", text.casefold()))
+
+
+def lead_signatures(sources):
+    signatures = set()
+    for source in sources:
+        values = [str(value) for key, value in source.items() if key != "rows" and value]
+        if len(values) >= 2:
+            signatures.add(evidence_words(" ".join(values)))
+    return signatures
+
+
 def read_choices(fields, chunk_ids):
     matches = {}
     note = ""
@@ -253,13 +282,10 @@ def read_choices(fields, chunk_ids):
             if len(fields) != 1:
                 raise ValueError("A rejection cannot be combined with another choice.")
             comparison = detail.split(None, 1)
-            if len(comparison) != 2 or (comparison[0] != "?" and comparison[0] not in chunk_ids):
+            ref = comparison[0].strip("#:").casefold()
+            if len(comparison) != 2 or (ref != "?" and ref not in chunk_ids):
                 raise ValueError("The rejection needs a listed comparison chunk and a mismatch.")
-            if comparison[0] != "?":
-                field, _, reason = comparison[1].partition(" ")
-                if field not in ("work", "seniority", "industry", "country") or not reason.strip():
-                    raise ValueError("The rejection needs a conflicting dimension and reason.")
-            return [], comparison[1], comparison[0]
+            return [], comparison[1], ref
         if kind == "note":
             if note and note != detail:
                 raise ValueError("The decision contains conflicting notes.")
@@ -268,9 +294,9 @@ def read_choices(fields, chunk_ids):
         if kind not in ("direct", "proxy"):
             raise ValueError("Expected direct, proxy, none or note after |.")
         choice = detail.split(None, 1)
-        ref = choice[0].removeprefix("#").removesuffix(":")
+        ref = choice[0].strip("#:").casefold()
         if ref not in chunk_ids:
-            raise ValueError(f"Expected a chunk reference from 1 to {len(chunk_ids)}.")
+            raise ValueError("Copy a named chunk_ref from the index for this choice.")
         if len(choice) != 2 or not choice[1].strip():
             raise ValueError(f"Chunk {ref} has no supporting reason.")
         match = {"chunk_id": chunk_ids[ref], "fit": kind, "reason": choice[1].strip()}
@@ -290,7 +316,22 @@ def group_record(number, source, matches, note, rejected_ref, by_id, chunk_ids):
             raise ValueError("A function was supplied. The rejection must compare a listed chunk.")
     elif rejected_ref:
         chunk = by_id[chunk_ids[rejected_ref]]
-        field, _, reason = note.partition(" ")
+        # Accept labeled explanations or prose that explicitly compares both field values.
+        label = re.match(r"^([a-z]+)\b[\s:–—-]*", note, re.I)
+        field = REJECTION_DIMENSIONS.get(label[1].casefold()) if label else None
+        reason = note[label.end():].strip() if field else note
+        if not field:
+            words = " " + " ".join(re.findall(r"\w+", note.casefold())) + " "
+            for key in ("industry", "department", "seniority", "country"):
+                values = [str(row.get(key) or "").casefold() for row in (source, chunk)]
+                phrases = [" ".join(re.findall(r"\w+", value)) for value in values]
+                if (all(phrases) and phrases[0] != phrases[1]
+                        and all(f" {p} " in words for p in phrases)
+                        and evidence_words(note) - evidence_words(" ".join(phrases))):
+                    field = "work" if key == "department" else key
+                    break
+        if not field or not evidence_words(reason):
+            raise ValueError("Explain the conflict using none REF FIELD reason, e.g. name the two industries.")
         value = source.get(field)
         if field != "work" and value and str(value).strip().casefold() == chunk[field].strip().casefold():
             raise ValueError(f"The rejection cites {field}, but both values agree.")
@@ -304,7 +345,8 @@ def group_record(number, source, matches, note, rejected_ref, by_id, chunk_ids):
 
 
 def parse_decisions(answer, groups, by_id, *, truncated=False):
-    chunk_ids = {str(i): cid for i, cid in enumerate(by_id, 1)}
+    chunk_ids = {ref: cid for cid, ref in chunk_references(by_id).items()}
+    signatures = lead_signatures(groups)
     records, blocked = {}, set()
     issue = None
     lines = answer.strip().splitlines()
@@ -330,6 +372,8 @@ def parse_decisions(answer, groups, by_id, *, truncated=False):
             return [], f"Reply line {line_no}: {exc}"
         try:
             matches, note, rejected_ref = read_choices(fields, chunk_ids)
+            if any(evidence_words(match["reason"]) in signatures for match in matches):
+                raise ValueError("The reason repeats lead fields. Cite the selected chunk’s title or duties.")
         except ValueError as exc:
             blocked.update(numbers)
             issue = issue or f"Reply line {line_no}, group {numbers[0]}: {exc}"
@@ -379,7 +423,7 @@ def select_page(audience, offset, previous_snapshot, *, saved_indices=None):
             raise ApiError(503, "Set GROQ_API_KEY on the Python server or restart npm run dev:local to enter it.")
         cutoff = None
         try:
-            answer = ask_groq(prompt, directory, remaining, model, key)
+            answer = ask_groq(prompt, directory, remaining, model, key, chunk_references(by_id))
         except RequestTooLarge as exc:
             message = f"Groq rejected the full chunk-selection request for {len(remaining)} lead groups as too large."
             raise ApiError(413, f"{message} {exc}".rstrip()) from None

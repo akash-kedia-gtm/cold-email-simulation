@@ -1,5 +1,5 @@
-Use the numbered lead-group and chunk references in the input. Give one decision for every group. Start each line with its group number. Separate ranked choices with | and write each as direct NUMBER brief overlap or proxy NUMBER brief overlap and difference. Append note TEXT for material uncertainty.
+Start each decision line with its numeric lead-group reference and a pipe. Choose chunks by their named chunk_ref from the index. Several groups can request the same chunk. Each group can request zero, one or more chunks. For each choice write direct REF reason or proxy REF reason, separated by pipes. Cite a title or duty from that chunk and explain the overlap or difference. Append note TEXT for material uncertainty.
 
-For an empty selection write none NUMBER FIELD specific reason as the only choice. NUMBER identifies the closest indexed chunk. FIELD is work, seniority, industry or country. Name the group evidence and the specific conflict with that candidate. If the group supplies no function or title to compare, you may use none ? and identify the missing evidence. A rejection never requests the cited chunk.
+For a rejection write none REF FIELD reason. Cite the closest chunk, the conflicting dimension (work, seniority, industry or country), and the evidence on both sides. If no function or title is supplied, none ? REASON is also allowed. A rejected reference is only a comparison.
 
-Return only decision lines. Group numbers may share a line using commas or an inclusive range after you have compared each group independently and the same choices and evidence apply to all of them.
+Return only decision lines. Group numbers may share a line using commas or an inclusive range when the same choices and evidence fit every group independently.

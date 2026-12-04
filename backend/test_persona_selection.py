@@ -56,7 +56,7 @@ class SelectionFixture:
             assert source in self.groups
         if "chunk_index" in data:
             assert "response_format" not in body
-            content = f"1-{len(unpack_groups(data))} | direct 1 Comparable scope. | direct 2 Comparable duties."
+            content = f"1-{len(unpack_groups(data))} | direct india/performance-marketing/junior Comparable scope. | direct india/enterprise-applications/head Comparable duties."
         else:
             assert 'public."uploaded-leads"' in system["content"] and "persona_id" in system["content"]
             assert set(data) == {"lead_group", "candidates"}
@@ -144,6 +144,22 @@ class PersonaSelectionTests(unittest.TestCase):
         self.fixture.bad_id = None
         self.assertEqual(self.call(first["revision"])[1]["profile_reviews"], BATCH_SIZE)
 
+    def test_old_run_with_copied_reasons_stops_before_profile_lookup(self):
+        self.call(-1)
+        _, started = self.call(0)
+        key = (self.campaign, self.fixture.owner, self.run)
+        state = self.fixture.runs[key]["state"]
+        state.pop("checked_chunk_evidence")
+        for group in state["groups"]:
+            for match in group["matches"]:
+                match["reason"] = "GTM head USA Software"
+        with patch("backend.chunk_selection.urlopen") as groq:
+            status, data = self.call(started["revision"])
+        self.assertEqual(status, 409)
+        self.assertIn("Start a new simulation", data["error"])
+        groq.assert_not_called()
+        self.assertEqual(self.fixture.runs[key]["revision"], started["revision"])
+
     def test_blanket_rejection_leaves_the_chunk_checkpoint_available(self):
         _, first = self.call(-1)
         rejected = {"choices": [{"finish_reason": "stop",
@@ -161,7 +177,7 @@ class PersonaSelectionTests(unittest.TestCase):
     def test_invalid_line_in_a_finished_answer_leaves_only_that_group_pending(self):
         self.call(-1)
         reply = {"choices": [{"finish_reason": "stop", "message": {"content":
-                 "1 | direct 1 Comparable scope.\n2 | direct 999 Invalid."}}]}
+                 "1 | direct india/performance-marketing/junior Comparable scope.\n2 | direct 999 Invalid."}}]}
         with patch("backend.chunk_selection.urlopen", return_value=io.BytesIO(json.dumps(reply).encode())) as http:
             status, saved = self.call(0)
             self.assertEqual((status, saved["phase"], saved["group_count"]), (200, "chunks", 1))
@@ -180,7 +196,7 @@ class PersonaSelectionTests(unittest.TestCase):
     def test_cutoff_can_resume_sparse_groups_without_skipping_or_repeating_one(self):
         self.call(-1)
         reply = {"choices": [{"finish_reason": "length", "message": {"content":
-                 "2 | direct 1 Comparable duties.\n1 | direct 2 Incomp"}}]}
+                 "2 | direct india/performance-marketing/junior Comparable duties.\n1 | direct india/enterprise-applications/head Incomp"}}]}
         with patch("backend.chunk_selection.urlopen", return_value=io.BytesIO(json.dumps(reply).encode())) as http:
             status, saved = self.call(0)
             self.assertEqual((status, saved["phase"], saved["group_count"]), (200, "chunks", 1))

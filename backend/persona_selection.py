@@ -4,7 +4,7 @@ import os
 from uuid import UUID
 
 from .chunk_selection import (MODEL, STRING, RequestTooLarge, TruncatedAnswer, array,
-                              groq_completion, lead_group_prompt, prompt_directory, record, select_page, selection_fingerprint)
+                              evidence_words, groq_completion, lead_group_prompt, lead_signatures, prompt_directory, record, select_page, selection_fingerprint)
 from .lead_import import ApiError, read_body
 
 BATCH_SIZE = 24
@@ -38,10 +38,25 @@ def initial_state(audience):
         raise ApiError(422, "Upload leads to this campaign before running a simulation.")
     legacy = "department" not in audience["groups"][0]
     return {"phase": "chunks", "audience": audience, "legacy_groups": legacy, "total_rows": audience["total_rows"],
-            "total_groups": len(audience["groups"]), "groups": [], "chunks": [],
+            "total_groups": len(audience["groups"]), "groups": [], "chunks": [], "checked_chunk_evidence": True,
             "chunk_position": 0, "group_position": 0, "member_position": 0, "reviewed": 0,
             "snapshot": "", "model": os.environ.get("GROQ_MODEL") or MODEL,
             "prompt_version": selection_fingerprint(persona_prompt(legacy))}
+
+
+def check_saved_chunk_evidence(state):
+    if state.get("checked_chunk_evidence"):
+        return
+    groups = state["groups"]
+    signatures = lead_signatures(group["source"] for group in groups)
+    seen = {}
+    for group in groups:
+        for match in group["matches"]:
+            words = evidence_words(match["reason"])
+            if words in signatures and seen.setdefault(words, match["chunk_id"]) != match["chunk_id"]:
+                raise ApiError(409, "This run reused a lead description as evidence for different chunks. "
+                                    "Start a new simulation with the saved upload.")
+    state["checked_chunk_evidence"] = True
 
 
 def select_chunks(state):
@@ -159,6 +174,7 @@ def selection_step(environ, campaign, owner, db):
         if (selection_fingerprint(prompt) != state["prompt_version"]
                 or (os.environ.get("GROQ_MODEL") or MODEL) != state["model"]):
             raise ApiError(409, "The selection settings changed. Start a new simulation.")
+        check_saved_chunk_evidence(state)
         if state["phase"] == "chunks":
             select_chunks(state)
         else:
