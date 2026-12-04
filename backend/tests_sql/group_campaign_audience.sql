@@ -20,10 +20,20 @@ begin
   perform public.upload_campaign_leads(campaign,owner_id,gen_random_uuid(),'fixture-c',
     '["Title","Company Country","Company"]','[["CEO","UK","Acme"]]');
 
+  perform public.upload_campaign_leads(campaign,owner_id,gen_random_uuid(),'fixture-scoped',
+    '["Industry (company)","Department (title)","Seniority (title)","Country (contact location)","Country (company location)"]',
+    '[["Insurance","Human Resources","C-suite","India","UK"],
+      ["Insurance","Human Resources","C-suite","India","US"]]');
+  perform public.upload_campaign_leads(campaign,owner_id,gen_random_uuid(),'fixture-mixed',
+    '["Industry","Industry (company)","Department (job title)","Seniority (job title)","Country (company location)","Location"]',
+    '[["Software","Insurance","GTM","VP","UK","London"]]');
+
   actual := public.group_campaign_audience(campaign,owner_id);
-  if actual <> '{"total_rows":5,"groups":[
+  if actual <> '{"total_rows":8,"groups":[
        {"industry":"Software","department":"GTM","seniority":"VP","country":"India","rows":3},
-       {"industry":null,"department":null,"seniority":null,"country":null,"rows":2}]}'::jsonb then
+       {"industry":"Insurance","department":"Human Resources","seniority":"C-suite","country":"India","rows":2},
+       {"industry":null,"department":null,"seniority":null,"country":null,"rows":2},
+       {"industry":"Software","department":"GTM","seniority":"VP","country":null,"rows":1}]}'::jsonb then
     raise exception 'Unexpected grouping for aliases, precedence or missing fields: %', actual;
   end if;
   begin
