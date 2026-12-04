@@ -48,3 +48,20 @@ The `group-v1` input is four labelled lines in the order Industry, Department, S
 Each group belongs to a campaign across all of its uploads. `group_number` can change as counts change. A count or rank change preserves the vector. A unique claim token prevents a stale result from being attached to a replacement group. Read vectors only from rows with `embedding_status = 'ready'`. Update the Python constants and the database claim function together when changing the model revision or input template. On startup the worker queues groups with an outdated configuration.
 
 Use the campaign's existing bearer credential with `GET /api/campaigns/{campaign_id}/group-embeddings` for counts by status and per-group errors. `POST` to the same endpoint to retry failed rows. Skipped rows with missing or oversized inputs need an edit to their attributes. To run the model-backed regression test, set `RUN_GTE_TESTS=1` and run `python -m unittest discover -s backend`. The SQL regression fixture is in `backend/tests_sql/group_embeddings.sql`.
+
+## Offline synthetic-persona preparation
+
+Use the Python environment and embedding dependencies described above. From the repository root:
+
+```bash
+export SUPABASE_URL=https://oavhpcalbswucntnlbzr.supabase.co
+python -m backend.persona_embeddings --page-size 256 --batch-size 16
+```
+
+The command prompts for the Supabase server secret if `SUPABASE_SECRET_KEY` is unset. In an unattended job, supply the key through the process environment. The job reads existing `description` values from `public."synthetic-personas-vector"` and writes embedding columns on the same `persona_id`. Launch it separately from the campaign server.
+
+Run the same command to resume. Use `--retry-failed` to include previously failed rows or `--max-pages 1` to run one page. The default page size is 256 and the default inference batch size is 16. `GTE_BATCH_SIZE` and `GTE_DEVICE` work as in the grouped embedding worker. Pages are claimed in short transactions and results are saved by inference batch. A clean interruption releases the current claim. After a hard process exit another run can reclaim outstanding rows after ten minutes.
+
+The `persona-description-v1` preprocessing step trims surrounding spaces, tabs, carriage returns and newlines. It preserves case, punctuation and internal whitespace. SHA-256 covers the exact UTF-8 input. Empty descriptions and descriptions above 512 tokens including special tokens are marked skipped with a reason. The job uses the grouped worker's pinned GTE loader, normalization and 768-dimensional vector validation. Only ready rows have a vector. A description edit invalidates its previous claim and vector when the trimmed text changes.
+
+Each run prints saved progress and final counts by status. To change the embedding configuration, update the Python model or preprocessing version and the database claim function together, then rerun the job. To test model-backed behavior, set `RUN_GTE_TESTS=1` and run `python -m unittest discover -s backend`.
