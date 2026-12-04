@@ -1,24 +1,26 @@
 import React, {useState, useEffect} from 'react';
 import {
   Sparkles,
-  Play,
   MailOpen,
   Reply,
   ThumbsUp,
   ThumbsDown,
   FilePenLine,
-  RefreshCw,
   Check,
   ArrowUpRight,
 } from 'lucide-react';
 import type {SimulationResult} from '../types/campaign';
 
+import {AudienceGroups} from './AudienceGroups';
+
 interface SimulateStepProps {
+  campaignId: string | null;
   simulation: SimulationResult | null;
   onApplyCopyToEmail: (subject: string, body: string) => void;
 }
 
 export const SimulateStep: React.FC<SimulateStepProps> = ({
+  campaignId,
   simulation,
   onApplyCopyToEmail,
 }) => {
@@ -39,38 +41,15 @@ export const SimulateStep: React.FC<SimulateStepProps> = ({
 
   const wordCount = suggestedBody.trim() ? suggestedBody.trim().split(/\s+/).length : 0;
 
-  // Initial Empty Ready State
-  if (!simulation) {
-    return (
-      <main className="flex-1 p-4 sm:p-8 flex items-center justify-center bg-slate-50">
-        <div className="w-full max-w-lg bg-white rounded-xl border border-slate-200 shadow-sm p-8 sm:p-10 flex flex-col items-center text-center">
-          <div className="w-14 h-14 rounded-full bg-blue-50 text-blue-600 flex items-center justify-center mb-6">
-            <Sparkles className="w-7 h-7" />
-          </div>
-
-          <p className="text-base text-slate-600 leading-relaxed mb-8 max-w-md">
-            Simulation will be available when the backend is connected.
-          </p>
-
-          <button
-            type="button"
-            disabled
-            title="Simulation available when the backend is connected"
-            className="disabled:opacity-50 inline-flex items-center justify-center gap-2 bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold px-6 py-2.5 rounded-lg shadow-sm transition-colors focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 whitespace-nowrap shrink-0"
-          >
-            <Play className="w-4 h-4 fill-current" />
-            <span>Simulate</span>
-          </button>
-
-        </div>
-      </main>
-    );
-  }
+  const groups = <AudienceGroups key={campaignId} campaignId={campaignId} />;
+  if (!simulation) return <main className="flex-1 bg-slate-50">{groups}</main>;
 
   // Simulation Results State
   return (
     <main className="flex-1 p-4 sm:p-8 flex items-start justify-center bg-slate-50">
       <div className="w-full max-w-[840px] mx-auto flex flex-col gap-6">
+
+        {groups}
 
         {/* Top Row: 4-Column Stat Cards */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
@@ -304,18 +283,6 @@ export const SimulateStep: React.FC<SimulateStepProps> = ({
           </div>
         )}
 
-        {/* Bottom Right Action Button */}
-        <div className="flex items-center justify-end gap-4">
-          <button
-            type="button"
-            disabled
-            title="Simulation available when the backend is connected"
-            className="disabled:opacity-50 inline-flex items-center gap-2 bg-white hover:bg-slate-50 text-slate-700 border border-slate-300 font-semibold text-sm px-4 py-2.5 rounded-lg shadow-sm transition-all duration-150 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 whitespace-nowrap shrink-0"
-          >
-            <RefreshCw className="w-[18px] h-[18px] text-slate-500" />
-            <span>Simulate Again</span>
-          </button>
-        </div>
       </div>
     </main>
   );

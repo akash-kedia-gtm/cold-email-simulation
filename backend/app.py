@@ -121,12 +121,22 @@ def application(environ, start_response):
     try:
         path = environ["PATH_INFO"]
         allowed = "POST"
-        match = re.fullmatch(r"/api/campaigns/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})/(leads|email-sequence)", path)
+        match = re.fullmatch(r"/api/campaigns/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})/(leads|email-sequence|audience-groups)", path)
         if match and match[2] == "email-sequence":
             allowed = "PUT"
             if environ["REQUEST_METHOD"] != "PUT":
                 raise ApiError(405, "Use PUT to save an email draft.")
             status, result = save_email_draft(environ, match[1])
+        elif match and match[2] == "audience-groups":
+            allowed = "GET"
+            if environ["REQUEST_METHOD"] != "GET":
+                raise ApiError(405, "Use GET to group campaign leads.")
+            result = database_request("POST", {}, {
+                "p_campaign": match[1], "p_owner": guest_owner(environ),
+            }, "rpc/group_campaign_audience")
+            if not isinstance(result, dict) or not isinstance(result.get("groups"), list):
+                raise ApiError(503, "Could not load the audience groups. Please retry.")
+            status = 200
         elif match:
             allowed = "GET, POST, PATCH"
             status, result = handle_leads(environ, match[1], guest_owner(environ),

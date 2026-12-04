@@ -202,6 +202,7 @@ export default function App() {
 
       {activeTab === 'simulate' && (
         <SimulateStep
+          campaignId={activeCampaign.userId && !activeCampaign.id.startsWith('camp_') ? activeCampaign.id : null}
           simulation={activeCampaign.simulation}
           onApplyCopyToEmail={(subject, body) => {
             updateActiveCampaign((c) => ({
