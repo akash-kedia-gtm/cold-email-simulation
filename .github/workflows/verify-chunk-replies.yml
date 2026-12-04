@@ -1,0 +1,30 @@
+name: Verify chunk reply recovery
+on:
+  push:
+    branches: [codex/verify-chunk-replies-41f6511]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: python3 -m unittest discover -s backend -p 'test_*.py'
+      - name: Check a mixed 44-group reply
+        run: |
+          python3 - <<'PY'
+          from backend.chunk_selection import catalogue, parse_decisions
+          rows = [{"rows": 1}] * 44
+          reply = "1-44 | direct 1 Shared duties.\n44 | proxy 2 Different sector."
+          saved, warning = parse_decisions(reply, rows, catalogue()[2])
+          assert [r["group_index"] for r in saved] == list(range(43)), len(saved)
+          assert "group 44" in warning
+          print("43 independent decisions recovered; group 44 is pending")
+          PY
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --no-package-lock --no-audit --no-fund
+      - run: npm run lint && npm run build
