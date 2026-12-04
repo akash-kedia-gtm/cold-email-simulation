@@ -9,7 +9,7 @@ from uuid import uuid4
 from backend.app import application, guest_owner
 from backend.chunk_selection import catalogue, RequestTooLarge
 from backend.lead_import import ApiError
-from backend.test_chunk_selection import unpack_groups
+from backend.test_chunk_selection import APPLICATIONS, MARKETING, choice, completion, decision, unpack_groups
 from backend.persona_selection import BATCH_SIZE, assess
 
 
@@ -55,8 +55,9 @@ class SelectionFixture:
             assert "industry, department, seniority and country" in system["content"]
             assert source in self.groups
         if "chunk_index" in data:
-            assert "response_format" not in body
-            content = f"1-{len(unpack_groups(data))} | direct india/performance-marketing/junior Comparable scope. | direct india/enterprise-applications/head Comparable duties."
+            assert body["response_format"]["json_schema"]["strict"]
+            picked = decision(range(1, len(unpack_groups(data)) + 1), choice(MARKETING), choice(APPLICATIONS))
+            content = json.dumps({"decisions": [picked]})
         else:
             assert 'public."uploaded-leads"' in system["content"] and "persona_id" in system["content"]
             assert set(data) == {"lead_group", "candidates"}
@@ -162,26 +163,24 @@ class PersonaSelectionTests(unittest.TestCase):
 
     def test_blanket_rejection_leaves_the_chunk_checkpoint_available(self):
         _, first = self.call(-1)
-        rejected = {"choices": [{"finish_reason": "stop",
-                                 "message": {"content": "1-2 | none No matching chunk"}}]}
+        rejected = completion(decision([1, 2], choice("unlisted", "reject_work", "No matching chunk")))
         with patch("backend.chunk_selection.urlopen", return_value=io.BytesIO(json.dumps(rejected).encode())):
             status, _ = self.call(first["revision"])
         self.assertEqual(status, 200)
         _, held = self.call(-1)
         self.assertEqual((held["phase"], held["group_count"]), ("chunks", 0))
-        self.assertIn("Reply line 1", held["chunk_warning"])
+        self.assertIn("Decision 1", held["chunk_warning"])
         _, resumed = self.call(held["revision"])
         self.assertEqual(resumed["phase"], "personas")
         self.assertNotIn("chunk_warning", resumed)
 
-    def test_invalid_line_in_a_finished_answer_leaves_only_that_group_pending(self):
+    def test_invalid_decision_in_a_finished_answer_leaves_only_that_group_pending(self):
         self.call(-1)
-        reply = {"choices": [{"finish_reason": "stop", "message": {"content":
-                 "1 | direct india/performance-marketing/junior Comparable scope.\n2 | direct 999 Invalid."}}]}
+        reply = completion(decision([1], choice(MARKETING)), decision([2], choice("unlisted")))
         with patch("backend.chunk_selection.urlopen", return_value=io.BytesIO(json.dumps(reply).encode())) as http:
             status, saved = self.call(0)
             self.assertEqual((status, saved["phase"], saved["group_count"]), (200, "chunks", 1))
-            self.assertIn("Reply line 2, group 2", saved["chunk_warning"])
+            self.assertIn("Decision 2, group 2", saved["chunk_warning"])
             self.assertEqual(self.call(0), (200, saved))
             http.assert_called_once()
         def resume(request, timeout):
@@ -195,8 +194,7 @@ class PersonaSelectionTests(unittest.TestCase):
 
     def test_cutoff_can_resume_sparse_groups_without_skipping_or_repeating_one(self):
         self.call(-1)
-        reply = {"choices": [{"finish_reason": "length", "message": {"content":
-                 "2 | direct india/performance-marketing/junior Comparable duties.\n1 | direct india/enterprise-applications/head Incomp"}}]}
+        reply = completion(decision([2], choice(MARKETING)), cutoff=True)
         with patch("backend.chunk_selection.urlopen", return_value=io.BytesIO(json.dumps(reply).encode())) as http:
             status, saved = self.call(0)
             self.assertEqual((status, saved["phase"], saved["group_count"]), (200, "chunks", 1))

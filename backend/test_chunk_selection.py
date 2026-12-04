@@ -10,14 +10,34 @@ from backend.app import application, guest_owner
 from backend.chunk_selection import catalogue, chunk_references, pack_groups, parse_decisions
 
 
+MARKETING = "india/performance-marketing/junior"
+APPLICATIONS = "india/enterprise-applications/head"
+HR = "india/human-resources/cxo"
+
+
+def choice(ref, fit="direct", why="Comparable duties."):
+    return {"ref": ref, "fit": fit, "why": why}
+
+
+def decision(groups, *choices):
+    return {"groups": list(groups), "choices": list(choices)}
+
+
+def completion(*decisions, cutoff=False):
+    content = json.dumps({"decisions": decisions})
+    if cutoff:
+        content = content[:-2] + ', {"groups": [1], "choices": [{"why": "unfinished'
+    return {"choices": [{"finish_reason": "length" if cutoff else "stop", "message": {"content": content}}]}
+
+
 def unpack_groups(inputs):
     if "lead_contexts" in inputs:
         rows = {}
         for cells in inputs["lead_contexts"]:
             context = dict(zip(inputs["context_columns"], cells))
             fields = {key: context[key] for key in ("department", "seniority", "country")}
-            for ref, cells in context["groups"].items():
-                rows[ref] = {**fields, **dict(zip(inputs["group_columns"], cells))}
+            for number, industry, *counts in context["groups"]:
+                rows[str(number)] = {**fields, "industry": industry, "rows": counts[0] if counts else 1}
         return dict(sorted(rows.items(), key=lambda item: int(item[0])))
     if "group_columns" not in inputs:
         return inputs["groups"]
@@ -51,7 +71,7 @@ class ChunkSelectionTests(unittest.TestCase):
         body = json.loads(request.data)
         self.assertEqual(request.full_url, "https://api.groq.com/openai/v1/chat/completions")
         self.assertEqual(request.get_header("Authorization"), "Bearer fixture")
-        self.assertNotIn("response_format", body)
+        self.assertTrue(body["response_format"]["json_schema"]["strict"])
         system, user = body["messages"]
         self.assertIn('public."uploaded-leads"', system["content"])
         self.assertNotIn("Acme", system["content"])
@@ -59,8 +79,8 @@ class ChunkSelectionTests(unittest.TestCase):
         self.assertEqual(len(data["chunk_index"]["chunks"]), len(catalogue()[2]))
         refs = list(catalogue()[2])
         ref = data["chunk_index"]["chunks"][refs.index(self.chosen)][0] if self.chosen in refs else "unlisted"
-        reply = f"1-{len(unpack_groups(data))} | direct {ref} Comparable scope."
-        return io.BytesIO(json.dumps({"choices": [{"finish_reason": "stop", "message": {"content": reply}}]}).encode())
+        reply = completion(decision(range(1, len(unpack_groups(data)) + 1), choice(ref)))
+        return io.BytesIO(json.dumps(reply).encode())
 
     def test_one_request_contains_every_group_and_the_complete_index(self):
         status, data = self.call()
@@ -80,6 +100,30 @@ class ChunkSelectionTests(unittest.TestCase):
         self.assertEqual(data["requested_chunk_ids"], [self.chosen])
         self.assertIsNone(data["next_offset"])
         self.assertEqual([r["source"] for r in data["groups"]], self.groups)
+
+    def test_schema_limits_comparisons_to_listed_refs_and_requires_reasons(self):
+        self.call()
+        request = json.loads(self.http.call_args.args[0].data)
+        fmt = request["response_format"]["json_schema"]
+        self.assertTrue(fmt["strict"])
+        decisions = fmt["schema"]["properties"]["decisions"]
+        self.assertEqual(decisions["minItems"], 1)
+        block = decisions["items"]["properties"]
+        self.assertEqual(block["groups"]["items"]["maximum"], len(self.groups))
+        self.assertEqual(block["choices"]["minItems"], 1)
+        picked = block["choices"]["items"]
+        self.assertEqual(set(picked["required"]), {"ref", "fit", "why"})
+        options = picked["properties"]
+        refs = set(chunk_references(catalogue()[2]).values())
+        self.assertEqual(set(options["ref"]["enum"]), refs)
+        self.assertNotIn("missing_role", options["fit"]["enum"])
+        self.assertGreater(options["why"]["minLength"], 0)
+        self.groups[0]["role"] = None
+        self.call()
+        schema = json.loads(self.http.call_args.args[0].data)["response_format"]["json_schema"]["schema"]
+        options = schema["properties"]["decisions"]["items"]["properties"]["choices"]["items"]["properties"]
+        self.assertEqual(set(options["ref"]["enum"]), refs | {"?"})
+        self.assertIn("missing_role", options["fit"]["enum"])
 
     def test_old_checkpoint_sends_only_remaining_groups_in_one_request(self):
         _, initial = self.call()
@@ -118,26 +162,35 @@ class ChunkSelectionTests(unittest.TestCase):
         self.assertEqual(status, 200)
         payload = json.loads(json.loads(self.http.call_args.args[0].data)["messages"][1]["content"])
         self.assertEqual(list(unpack_groups(payload).values()), self.groups)
-        self.assertEqual(dict(zip(payload["context_columns"], payload["lead_contexts"][0])), {**common, "groups": {
-            "1": [28, "IT Services & Consulting"], "3": [23, "Insurance"]}})
+        self.assertEqual(dict(zip(payload["context_columns"], payload["lead_contexts"][0])), {**common, "groups": [
+            [1, "IT Services & Consulting", 28], [3, "Insurance", 23]]})
         directory = payload["chunk_index"]
         candidates = [dict(zip(directory["columns"], cells)) for cells in directory["chunks"]]
-        self.assertTrue(any((r["country"], r["department"], r["seniority"], r["industry"]) ==
-                            ("India", "Human Resources", "CXO", "IT Consulting and Systems Integration")
+        self.assertTrue(any((r["chunk_ref"], r["industry"]) == (HR, "IT Consulting and Systems Integration")
                             for r in candidates))
+
+        refs = chunk_references(catalogue()[2])
+        indexed = {row["chunk_ref"]: row for row in candidates}
+        for cid, chunk in catalogue()[2].items():
+            row = indexed[refs[cid]]
+            self.assertEqual(row["summary"], chunk["summary"])
+            self.assertEqual(row["industry"], chunk["industry"])
+            self.assertEqual(row.get("persona_count", directory.get("personas_per_chunk")), chunk["persona_count"])
+            self.assertCountEqual([row["title_prefix"] + title for title in row["title_suffixes"].split(" / ")],
+                                  chunk["job_titles"])
 
     def test_unsubstantiated_no_match_is_not_a_completed_decision(self):
         known = [{"department": "Human Resources", "seniority": "C-suite", "country": "India", "rows": 28}]
         by_id = catalogue()[2]
-        for line in ("1 | none No matching chunk", "1 | none ? No function supplied",
-                     "1 | none 9999 Wrong duties", "1 | none india/human-resources/cxo", "1 | none india/human-resources/cxo No matching chunk",
-                     "1 | none india/human-resources/cxo country Wrong territory"):
-            with self.subTest(line=line):
-                rows, issue = parse_decisions(line, known, by_id)
-                self.assertEqual(rows, [])
-                self.assertIsNotNone(issue)
+        for picked in (choice("?", "missing_role"), choice("999", "reject_country"),
+                       choice(HR, "reject_work", ""), choice(HR, "reject_work", "No matches"),
+                       choice(HR, "reject_country", "Wrong territory")):
+            rows, issue = parse_decisions({"decisions": [decision([1], picked)]}, known, by_id)
+            self.assertEqual(rows, [])
+            self.assertTrue(issue)
         unknown = [{"department": None, "rows": 1}]
-        rows, issue = parse_decisions("1 | none ? No function supplied", unknown, by_id)
+        rows, issue = parse_decisions({"decisions": [decision([1], choice("?", "missing_role", "No role."))]},
+                                      unknown, by_id)
         self.assertEqual(rows[0]["matches"], [])
         self.assertIsNone(issue)
 
@@ -145,35 +198,30 @@ class ChunkSelectionTests(unittest.TestCase):
         by_id = catalogue()[2]
         groups = [{"country": "India", "department": "Human Resources", "seniority": "C-suite",
                    "industry": industry, "rows": 1} for industry in ("SaaS", "Hospitals", "Insurance")]
-        echo = "Human Resources C-suite India SaaS"
-        for reply in (f"1 | direct 1 {echo}", f"1-3 | direct india/human-resources/cxo {echo}"):
-            rows, warning = parse_decisions(reply, groups, by_id)
+        for ref in ("1", HR):
+            picked = choice(ref, why="Human Resources C-suite India SaaS")
+            rows, warning = parse_decisions({"decisions": [decision([1, 2, 3], picked)]}, groups, by_id)
             self.assertFalse(rows)
             self.assertTrue(warning)
-        rows, warning = parse_decisions("1-3 | proxy india/human-resources/cxo "
-                                        "Chief people officers share HR authority across sectors.", groups, by_id)
+        picked = choice(HR, "proxy", "Chief people officers share HR authority across sectors.")
+        rows, warning = parse_decisions({"decisions": [decision([1, 2, 3], picked)]}, groups, by_id)
         self.assertIsNone(warning)
         self.assertEqual(len(rows), 3)
         self.assertEqual(len({row["matches"][0]["chunk_id"] for row in rows}), 1)
 
-    def test_no_match_accepts_labeled_and_grounded_prose_comparisons(self):
+    def test_rejection_explains_both_sides_in_free_text(self):
         groups = [{"department": "Human Resources", "industry": "SaaS", "country": "India", "rows": 3}]
         by_id = catalogue()[2]
-        prefix = "1 | none india/performance-marketing/junior "
-        for explanation in ("Industry: SaaS software differs from Advertising Agencies.",
-                            "Sector – SaaS software differs from Advertising Agencies.",
-                            "The SaaS employer operates differently from Advertising Agencies."):
-            with self.subTest(explanation=explanation):
-                rows, warning = parse_decisions(prefix + explanation, groups, by_id)
-                self.assertIsNone(warning)
-                self.assertEqual(rows[0]["matches"], [])
-                self.assertIn("Advertising Agencies", rows[0]["note"])
-        for unsupported in ("Industry:", "Industry: ---", "No matching chunk", "SaaS / Advertising Agencies",
-                            "Location: different countries"):
-            with self.subTest(unsupported=unsupported):
-                rows, warning = parse_decisions(prefix + unsupported, groups, by_id)
-                self.assertFalse(rows)
-                self.assertTrue(warning)
+        for reason in ("SaaS software differs from Advertising Agencies.",
+                       "The SaaS employer operates differently from advertising agencies."):
+            answer = {"decisions": [decision([1], choice(MARKETING, "reject_industry", reason))]}
+            rows, warning = parse_decisions(answer, groups, by_id)
+            self.assertIsNone(warning)
+            self.assertEqual(rows[0]["matches"], [])
+            self.assertIn(reason, rows[0]["note"])
+        for picked in (choice(MARKETING, "reject_industry", "No matching chunk."),
+                       choice(MARKETING, "reject_country", "India is a different country.")):
+            self.assertTrue(parse_decisions({"decisions": [decision([1], picked)]}, groups, by_id)[1])
 
     def test_named_chunk_references_remain_unique_when_dimensions_repeat(self):
         one = dict(country="India", department="Operations", seniority="Head")
@@ -207,8 +255,7 @@ class ChunkSelectionTests(unittest.TestCase):
         self.http.assert_called_once()
 
     def test_cutoff_page_saves_only_a_validated_prefix_and_returns_its_cursor(self):
-        reply = {"choices": [{"finish_reason": "length", "message": {"content":
-                 "1 | direct india/performance-marketing/junior Comparable scope.\n3 | proxy india/enterprise-applications/head Adjacent sector.\n2 | direct india/learning-and-development/mid Part"}}]}
+        reply = completion(decision([1], choice(MARKETING)), decision([3], choice(APPLICATIONS)), cutoff=True)
         self.http.side_effect = lambda *a, **kw: io.BytesIO(json.dumps(reply).encode())
         status, page = self.call()
         self.assertEqual(status, 200)
@@ -230,8 +277,8 @@ class ChunkSelectionTests(unittest.TestCase):
         self.groups[:] = self.groups[:1]
         self.audience["total_rows"] = 1
         def reply():
-            return io.BytesIO(json.dumps({"choices": [{"finish_reason": "stop",
-                "message": {"content": "1 | none india/performance-marketing/junior work Paid advertising duties differ from the supplied commercial role."}}]}).encode())
+            picked = choice(MARKETING, "reject_work", "Paid search duties differ from GTM leadership.")
+            return io.BytesIO(json.dumps(completion(decision([1], picked))).encode())
         self.http.side_effect = lambda *a, **kw: reply()
         status, data = self.call()
         self.assertEqual((status, data["requested_chunk_ids"]), (200, []))
@@ -240,39 +287,35 @@ class ChunkSelectionTests(unittest.TestCase):
         by_id = catalogue()[2]
         first, second = list(by_id)[:2]
         groups = [{"rows": n} for n in (1, 2, 3, 4, 100000)]
-        answer = ("4 | none ? Missing function.\n"
-                  "2-3,5 | proxy india/enterprise-applications/head Adjacent industry. | direct india/performance-marketing/junior Shared duties. | note Ambiguous title.\n"
-                  "1 | direct india/performance-marketing/junior Comparable scope.")
+        answer = {"decisions": [decision([4], choice("?", "missing_role", "Missing function.")),
+                                decision([2, 3, 5], choice(APPLICATIONS, "proxy"), choice(MARKETING)),
+                                decision([1], choice(MARKETING))]}
         rows, issue = parse_decisions(answer, groups, by_id)
         self.assertIsNone(issue)
         self.assertEqual(rows[0]["matches"][0]["chunk_id"], first)
         self.assertEqual([row["lead_count"] for row in rows], [g["rows"] for g in groups])
         self.assertEqual([m["chunk_id"] for m in rows[1]["matches"]], [second, first])
-        self.assertEqual(rows[2]["note"], "Ambiguous title.")
         self.assertIn("at most", rows[4]["note"])
         self.assertEqual(rows[3]["matches"], [])
         self.assertEqual(rows[3]["note"], "Missing function.")
-        for bad in ("", "1 | direct india/performance-marketing/junior Missing group", "1,1-5 | none Unknown.",
-                    "0-5 | none Unknown.", "1-6 | none Unknown.", "1-5 | direct 99 Unknown.",
-                    "1-5 | direct india/performance-marketing/junior A. | proxy india/performance-marketing/junior B.", "1-5 | note Ambiguous.",
-                    "1-5 | none Unknown. | direct india/performance-marketing/junior B.", "1-5 | proxy india/enterprise-applications/head"):
-            with self.subTest(bad=bad):
-                self.assertIsNotNone(parse_decisions(bad, groups, by_id)[1])
+        for bad in ([], [decision([1], choice(HR))], [decision([0, 5], choice(HR))],
+                    [decision([1, 6], choice(HR))], [decision([True], choice(HR))],
+                    [decision([1], choice("99"))], [decision([1], choice(HR), choice(HR, "proxy"))],
+                    [decision([1])], [decision([1], choice("?", "missing_role"), choice(HR))]):
+            self.assertTrue(parse_decisions({"decisions": bad}, groups, by_id)[1])
 
     def test_independent_decisions_survive_bad_and_conflicting_choices(self):
         groups = [{"rows": 1}] * 4
-        answer = ("Group 1: DIRECT: #india/human-resources/cxo Shared scope.\n"
-                  "| 1 | direct india/human-resources/cxo Shared scope. |\n"
-                  "2,3 | proxy india/people-operations/director Different sector.\n"
-                  "3 | direct india/human-resources/cxo Shared scope.\n"
-                  "4 | direct 999 Unlisted reference.")
+        valid = decision([1], choice(HR))
+        answer = {"decisions": [valid, valid, decision([2, 3], choice(MARKETING, "proxy")),
+                                decision([3], choice(HR)), decision([4], choice("unlisted"))]}
         rows, issue = parse_decisions(answer, groups, catalogue()[2])
         self.assertEqual([row["group_index"] for row in rows], [0, 1])
-        self.assertIn("line 4, group 3", issue)
+        self.assertIn("Decision 4, group 3", issue)
         self.assertIn("different decisions", issue)
-        missing, issue = parse_decisions("1 | direct india/performance-marketing/junior Good.\nambiguous continuation", groups, catalogue()[2])
-        self.assertEqual(missing, [])
-        self.assertIn("line 2", issue)
+        rows, issue = parse_decisions({"decisions": [valid, {}]}, groups, catalogue()[2])
+        self.assertFalse(rows)
+        self.assertIn("Decision 2", issue)
 
     def test_stale_snapshot_empty_input_missing_key_and_auth(self):
         self.assertEqual(self.call("offset=1&snapshot=stale")[0], 409)
