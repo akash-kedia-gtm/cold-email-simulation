@@ -1,0 +1,132 @@
+import copy
+import io
+import json
+import os
+import unittest
+from unittest.mock import patch
+from uuid import uuid4
+
+from backend.app import application, guest_owner
+from backend.chunk_selection import catalogue, RequestTooLarge
+from backend.lead_import import ApiError
+from backend.persona_selection import BATCH_SIZE, assess
+
+
+class SelectionFixture:
+    def __init__(self):
+        self.runs = {}
+        self.owner = guest_owner({"HTTP_AUTHORIZATION": "Bearer " + "ab" * 32})
+        self.groups = [{"company": "Example", "location": "New York", "role": "GTM",
+                        "seniority": s, "rows": 2} for s in ("head", "manager")]
+        self.chunk, self.empty = list(catalogue()[2])[:2]
+        self.ids = sorted(str(uuid4()) for _ in range(BATCH_SIZE + 1))
+        self.reviews = []
+        self.bad_id = None
+
+    def db(self, method, filters, row=None, path=""):
+        if path == "persona_selection_runs":
+            key = tuple(filters[k][3:] for k in ("campaign_id", "user_id", "simulation_id"))
+            return [copy.deepcopy(self.runs[key])] if key in self.runs else []
+        if path == "rpc/group_campaign_audience":
+            if row["p_owner"] != self.owner:
+                raise ApiError(404, "Campaign not found.")
+            return {"groups": self.groups, "total_rows": sum(g["rows"] for g in self.groups)}
+        if path == "rpc/save_persona_selection":
+            key = tuple(row[k] for k in ("p_campaign", "p_owner", "p_run"))
+            if self.runs.get(key, {"revision": -1})["revision"] != row["p_revision"]:
+                return False
+            self.runs[key] = {"state": copy.deepcopy(row["p_state"]), "revision": row["p_revision"] + 1}
+            return True
+        if path == "rpc/persona_chunk_members":
+            return self.ids[:] if row["p_chunk"] == self.chunk else []
+        if path == "rpc/persona_selection_profiles":
+            return [{"persona_id": i, "current_title": "Commercial Lead", "country": "USA"}
+                    for i in row["p_ids"] if i in self.ids and row["p_chunk"] == self.chunk]
+        raise AssertionError(path)
+
+    def groq(self, request, timeout):
+        body = json.loads(request.data)
+        system, data = body["messages"]
+        data = json.loads(data["content"])
+        if "chunk_index" in data:
+            ids = [self.chunk, self.empty]
+            groups = [{"group_index": i, "lead_count": g["rows"], "note": "", "matches": [
+                {"chunk_id": cid, "fit": "direct", "reason": "Comparable scope."} for cid in ids]}
+                for i, g in enumerate(data["groups"])]
+            answer = {"groups": groups, "requested_chunk_ids": ids}
+        else:
+            assert 'public."uploaded-leads"' in system["content"] and "persona_id" in system["content"]
+            assert set(data) == {"lead_group", "candidates"}
+            ids = [p["persona_id"] for p in data["candidates"]]
+            level = data["lead_group"]["seniority"]
+            self.reviews.extend((level, pid) for pid in ids)
+            answer = {"selected_persona_ids": [self.bad_id] if self.bad_id else ids[:1]}
+        return io.BytesIO(json.dumps({"choices": [{"finish_reason": "stop", "message": {
+            "content": json.dumps(answer)}}]}).encode())
+
+
+class PersonaSelectionTests(unittest.TestCase):
+    def setUp(self):
+        self.fixture = SelectionFixture()
+        self.campaign, self.run = str(uuid4()), str(uuid4())
+        self.addCleanup(patch.stopall)
+        patch.dict(os.environ, {"GROQ_API_KEY": "fixture"}).start()
+        patch("backend.app.database_request", side_effect=self.fixture.db).start()
+        patch("backend.chunk_selection.urlopen", side_effect=self.fixture.groq).start()
+
+    def call(self, revision, token="ab", method="POST"):
+        raw = json.dumps({"simulation_id": self.run, "revision": revision}).encode()
+        env = {"PATH_INFO": f"/api/campaigns/{self.campaign}/persona-selection", "REQUEST_METHOD": method,
+               "CONTENT_TYPE": "application/json", "CONTENT_LENGTH": str(len(raw)), "wsgi.input": io.BytesIO(raw),
+               "HTTP_AUTHORIZATION": "Bearer " + token * 32}
+        status = []
+        body = application(env, lambda s, h: status.append(int(s[:3])))
+        return status[0], json.loads(body[0])
+
+    def test_complete_review_shared_chunk_empty_chunk_and_stale_retries(self):
+        code, data = self.call(-1)
+        self.assertEqual((code, data["phase"]), (200, "chunks"))
+        _, data = self.call(data["revision"])
+        self.assertEqual((data["chunk_count"], data["phase"]), (2, "personas"))
+        while data["phase"] != "complete":
+            revision = data["revision"]
+            code, data = self.call(revision)
+            self.assertEqual(code, 200)
+            self.assertEqual(self.call(revision), (200, data))
+        self.assertEqual(self.call(-1), (200, data))
+        self.assertEqual(data["simulation_id"], self.run)
+        expected = [(s, pid) for s in ("head", "manager") for pid in self.fixture.ids]
+        self.assertEqual(self.fixture.reviews, expected)
+        self.assertEqual(data["profile_reviews"], len(expected))
+        self.assertEqual(data["selected_persona_ids"], [self.fixture.ids[0], self.fixture.ids[-1]])
+        for group in data["groups"]:
+            self.assertEqual(group["selected_persona_ids"], data["selected_persona_ids"])
+
+    def test_invalid_response_does_not_advance_then_resume(self):
+        self.call(-1)
+        _, first = self.call(0)
+        self.fixture.bad_id = str(uuid4())
+        self.assertEqual(self.call(first["revision"])[0], 502)
+        self.assertEqual(self.call(-1)[1], first)
+        self.fixture.bad_id = None
+        self.assertEqual(self.call(first["revision"])[1]["profile_reviews"], BATCH_SIZE)
+
+    def test_access_and_empty_audience(self):
+        self.call(-1)
+        self.assertEqual(self.call(-1, token="cd")[0], 404)
+        self.assertEqual(self.call(0, token="cd")[0], 404)
+        self.assertEqual(self.call(0, method="GET")[0], 405)
+        self.run = str(uuid4())
+        self.fixture.groups.clear()
+        self.assertEqual(self.call(-1)[0], 422)
+
+    def test_empty_matches_and_batch_shrink(self):
+        profiles = [{"persona_id": i} for i in self.fixture.ids[:4]]
+        with patch("backend.persona_selection.groq_completion",
+                   side_effect=[RequestTooLarge(), {"selected_persona_ids": []}]) as groq:
+            self.assertEqual(assess(self.fixture.groups[0], profiles, "judge work", "model"), (2, []))
+            self.assertEqual(groq.call_args.args[1]["candidates"], profiles[:2])
+        with patch("backend.persona_selection.groq_completion",
+                   return_value={"selected_persona_ids": [self.fixture.ids[0]] * 2}):
+            with self.assertRaises(ApiError):
+                assess(self.fixture.groups[0], profiles, "judge work", "model")

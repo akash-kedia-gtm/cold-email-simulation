@@ -13,6 +13,7 @@ from wsgiref.simple_server import make_server
 
 
 from .chunk_selection import select_page
+from .persona_selection import selection_step
 from .lead_import import ApiError, handle_leads, read_body
 
 
@@ -122,12 +123,17 @@ def application(environ, start_response):
     try:
         path = environ["PATH_INFO"]
         allowed = "POST"
-        match = re.fullmatch(r"/api/campaigns/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})/(leads|email-sequence|audience-groups|chunk-selection)", path)
+        match = re.fullmatch(r"/api/campaigns/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})/(leads|email-sequence|audience-groups|chunk-selection|persona-selection)", path)
         if match and match[2] == "email-sequence":
             allowed = "PUT"
             if environ["REQUEST_METHOD"] != "PUT":
                 raise ApiError(405, "Use PUT to save an email draft.")
             status, result = save_email_draft(environ, match[1])
+        elif match and match[2] == "persona-selection":
+            if environ["REQUEST_METHOD"] != "POST":
+                raise ApiError(405, "Use POST for persona selection.")
+            result = selection_step(environ, match[1], guest_owner(environ), database_request)
+            status = 200
         elif match and match[2] in ("audience-groups", "chunk-selection"):
             selecting = match[2] == "chunk-selection"
             allowed = "POST" if selecting else "GET"

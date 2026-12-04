@@ -70,10 +70,14 @@ class TruncatedAnswer(Exception):
 
 
 def ask_groq(prompt, directory, groups, model, key, output_budget):
+    return groq_completion(prompt, {"chunk_index": directory, "groups": groups}, FORMAT, model, key, output_budget)
+
+
+def groq_completion(prompt, inputs, response_format, model, key, output_budget):
     payload = {"model": model, "messages": [
         {"role": "system", "content": prompt},
-        {"role": "user", "content": compact({"chunk_index": directory, "groups": groups})}],
-        "response_format": FORMAT, "max_completion_tokens": output_budget}
+        {"role": "user", "content": compact(inputs)}],
+        "response_format": response_format, "max_completion_tokens": output_budget}
     request = Request("https://api.groq.com/openai/v1/chat/completions",
                       data=compact(payload).encode(), headers={"Content-Type": "application/json",
                       "Authorization": "Bearer " + key, "User-Agent": "cold-email-simulation/1"})
