@@ -42,8 +42,10 @@ def groq_limit_error(response):
 
     # Waiting cannot help if the request alone is over the total budget.
     numbers = re.search(r'\bLimit\s+(\d[\d,]{0,20})\b.*?\bRequested\s+(\d[\d,]{0,20})\b', detail, re.I)
-    if "request too large" in detail.lower() or (numbers and
+    if response.code == 413 or "request too large" in detail.lower() or (numbers and
             int(numbers[2].replace(",", "")) > int(numbers[1].replace(",", ""))):
+        if numbers:
+            return RequestTooLarge(f"Groq reported a limit of {numbers[1]} and a requested amount of {numbers[2]}.")
         return RequestTooLarge()
 
     quota = "rate"

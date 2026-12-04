@@ -32,7 +32,7 @@ Run `npm run dev:local` from the repository root. After the Supabase key, enter 
 
 Open the campaign’s Simulate tab and click **Simulate**. Python groups the lead rows for the current guest and campaign, then sends Groq the grouped fields, the persona catalogue and the instructions in `backend/prompts/select_persona_chunks.md`. The server uses those chunk selections to review the individual professional profiles. The default Groq model is `openai/gpt-oss-20b`. Set `GROQ_MODEL` on the Python server to use another Groq model that supports strict JSON schema output.
 
-`POST /api/campaigns/{campaign_id}/chunk-selection` starts at offset zero. Further requests supply the returned `next_offset` as `offset` and echo `snapshot`. Each page includes its group results and deduplicated `requested_chunk_ids`. API clients can combine the pages into the full fetch list. On a 429, API clients should respect the Retry-After response header when supplied. A changed group set, catalogue, prompt or model requires a fresh run. This stage produces chunk requests for subsequent persona retrieval.
+`POST /api/campaigns/{campaign_id}/chunk-selection` sends the full index, selection instructions and all grouped rows in one Groq request per attempt. An older checkpoint can pass its saved `offset` and `snapshot` to send all remaining groups. On success, the response contains one decision per submitted group, the deduplicated `requested_chunk_ids`, and `next_offset: null`. A request that exceeds the provider's size or output limit reports the error. Temporary rate limits keep their normal retry behavior. A changed group set, catalogue, prompt or model requires a fresh run.
 
 ## Individual persona selection
 

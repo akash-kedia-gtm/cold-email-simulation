@@ -1,4 +1,4 @@
-"""Select candidate persona chunks for one page of campaign audience groups."""
+"""Select candidate persona chunks for all outstanding campaign audience groups."""
 import hashlib
 import json
 import os
@@ -12,7 +12,6 @@ from .lead_import import ApiError
 
 ROOT = Path(__file__).resolve().parents[1]
 MODEL = "openai/gpt-oss-20b"
-PAGE_SIZE = 6
 STRING = {"type": "string"}
 INTEGER = {"type": "integer"}
 
@@ -105,16 +104,18 @@ def lead_group_prompt(prompt, group):
     return prompt
 
 
-def ask_groq(prompt, directory, groups, model, key, output_budget):
+def ask_groq(prompt, directory, groups, model, key):
     prompt = lead_group_prompt(prompt, groups[0])
-    return groq_completion(prompt, {"chunk_index": directory, "groups": groups}, FORMAT, model, key, output_budget)
+    return groq_completion(prompt, {"chunk_index": directory, "groups": groups}, FORMAT, model, key)
 
 
-def groq_completion(prompt, inputs, response_format, model, key, output_budget):
+def groq_completion(prompt, inputs, response_format, model, key, output_budget=None):
     payload = {"model": model, "messages": [
         {"role": "system", "content": prompt},
         {"role": "user", "content": compact(inputs)}],
-        "response_format": response_format, "max_completion_tokens": output_budget}
+        "response_format": response_format}
+    if output_budget is not None:
+        payload["max_completion_tokens"] = output_budget
     request = Request("https://api.groq.com/openai/v1/chat/completions",
                       data=compact(payload).encode(), headers={"Content-Type": "application/json",
                       "Authorization": "Bearer " + key, "User-Agent": "cold-email-simulation/1"})
@@ -129,10 +130,8 @@ def groq_completion(prompt, inputs, response_format, model, key, output_budget):
     except HTTPError as exc:
         if exc.code in (401, 403):
             raise ApiError(503, "Groq denied access. Check the server’s Groq API key and model permissions.") from None
-        if exc.code == 429:
+        if exc.code in (413, 429):
             raise groq_limit_error(exc) from None
-        if exc.code == 413:
-            raise RequestTooLarge from None
         if exc.code == 404:
             raise ApiError(503, "The configured Groq model is unavailable. Check GROQ_MODEL.") from None
         raise ApiError(502, f"Groq could not complete the selection (HTTP {exc.code}).") from None
@@ -182,49 +181,28 @@ def select_page(audience, offset, previous_snapshot):
         raise ApiError(409, "The lead groups or chunk index changed. Start the selection again.")
     if offset > len(groups) or (offset and not previous_snapshot):
         raise ApiError(400, "Invalid selection page.")
-    size = min(PAGE_SIZE, len(groups) - offset)
+    # Old checkpoints may already contain some group decisions.
+    remaining = groups[offset:]
     records, ids = [], []
-    if size:
+    if remaining:
         key = os.environ.get("GROQ_API_KEY", "").strip()
         if not key:
             raise ApiError(503, "Set GROQ_API_KEY on the Python server or restart npm run dev:local to enter it.")
-        budget = 1536
-        slim = False
-        while True:
-            batch = groups[offset:offset + size]
-            try:
-                result = ask_groq(prompt, directory, batch, model, key, budget)
-            except RequestTooLarge:
-                if not slim:
-                    # Keep every summary and its original representative titles.
-                    slim = True
-                    extra = directory["columns"].index("additional_job_titles")
-                    cols = directory["columns"]
-                    directory = dict(directory, columns=cols[:extra] + cols[extra + 1:],
-                                     chunks=[r[:extra] + r[extra + 1:] for r in directory["chunks"]])
-                    budget = 1024
-                    continue
-                if size > 1:
-                    size = max(1, size // 2)
-                    continue
-                raise ApiError(413, "This group and index exceed the Groq account’s token allowance. Check the model limits and uploaded field lengths.") from None
-            except TruncatedAnswer:
-                if size > 1:
-                    size = max(1, size // 2)
-                    continue
-                if budget < 8192:
-                    budget = min(8192, budget * 2)
-                    continue
-                raise ApiError(502, "Groq could not finish a selection for one group. Please retry.") from None
-            records, ids = validate(result, batch, by_id)
-            break
+        try:
+            result = ask_groq(prompt, directory, remaining, model, key)
+        except RequestTooLarge as exc:
+            message = f"Groq rejected the full chunk-selection request for {len(remaining)} lead groups as too large."
+            raise ApiError(413, f"{message} {exc}".rstrip()) from None
+        except TruncatedAnswer:
+            raise ApiError(502, f"Groq reached its output limit before completing chunk selection for "
+                                f"{len(remaining)} lead groups.") from None
+        records, ids = validate(result, remaining, by_id)
         for row in records:
             row["group_index"] += offset
             row["source"] = groups[row["group_index"]]
             for match in row["matches"]:
                 chunk = by_id[match["chunk_id"]]
                 match["label"] = " · ".join(chunk[f] for f in ("department", "seniority", "industry", "country"))
-    end = offset + size
     return {"groups": records, "requested_chunk_ids": ids, "model": model,
             "snapshot": snapshot, "index_id": directory["index_id"], "total_groups": len(groups),
-            "total_rows": audience["total_rows"], "next_offset": end if end < len(groups) else None}
+            "total_rows": audience["total_rows"], "next_offset": None}

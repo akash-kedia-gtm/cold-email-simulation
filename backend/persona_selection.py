@@ -48,8 +48,6 @@ def select_chunks(state):
     page = select_page(state["audience"], len(state["groups"]), state["snapshot"])
     state["groups"].extend(dict(g, selected_persona_ids=[]) for g in page["groups"])
     state["snapshot"] = page["snapshot"]
-    if page["next_offset"] is not None:
-        return
     groups_by_chunk = {}
     for group in state["groups"]:
         for match in group["matches"]:

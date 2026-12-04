@@ -7,7 +7,7 @@ from urllib.error import HTTPError
 from uuid import uuid4
 
 from backend.app import application, guest_owner
-from backend.chunk_selection import catalogue, PAGE_SIZE, RequestTooLarge
+from backend.chunk_selection import catalogue
 
 
 class ChunkSelectionTests(unittest.TestCase):
@@ -15,7 +15,7 @@ class ChunkSelectionTests(unittest.TestCase):
         self.env = {"PATH_INFO": f"/api/campaigns/{uuid4()}/chunk-selection",
                     "REQUEST_METHOD": "POST", "HTTP_AUTHORIZATION": "Bearer " + "ef" * 32}
         self.groups = [{"company": "Acme", "role": "GTM", "seniority": "head",
-                        "location": "New York", "rows": i + 1} for i in range(PAGE_SIZE + 1)]
+                        "location": "New York", "rows": i + 1} for i in range(114)]
         self.audience = {"groups": self.groups, "total_rows": sum(g["rows"] for g in self.groups)}
         self.db = patch("backend.app.database_request", return_value=self.audience).start()
         self.http = patch("backend.chunk_selection.urlopen", side_effect=self.groq).start()
@@ -47,60 +47,56 @@ class ChunkSelectionTests(unittest.TestCase):
         return io.BytesIO(json.dumps({"choices": [{"finish_reason": "stop",
             "message": {"content": json.dumps(result)}}]}).encode())
 
-    def test_pages_preserve_source_counts_and_global_group_positions(self):
-        status, first = self.call()
+    def test_one_request_contains_every_group_and_the_complete_index(self):
+        status, data = self.call()
         self.assertEqual(status, 200)
         self.db.assert_called_once_with("POST", {}, {"p_campaign": self.env["PATH_INFO"].split("/")[3],
             "p_owner": guest_owner(self.env)}, "rpc/group_campaign_audience")
-        self.assertEqual(first["requested_chunk_ids"], [self.chosen])
-        self.assertEqual(first["next_offset"], PAGE_SIZE)
-        status, last = self.call(f"offset={PAGE_SIZE}&snapshot={first['snapshot']}")
+        self.http.assert_called_once()
+        body = json.loads(self.http.call_args.args[0].data)
+        self.assertNotIn("max_completion_tokens", body)
+        inputs = json.loads(body["messages"][1]["content"])
+        self.assertEqual(inputs["groups"], self.groups)
+        self.assertEqual(inputs["chunk_index"], catalogue(legacy=True)[1])
+        self.assertEqual(data["requested_chunk_ids"], [self.chosen])
+        self.assertIsNone(data["next_offset"])
+        self.assertEqual([r["source"] for r in data["groups"]], self.groups)
+
+    def test_old_checkpoint_sends_only_remaining_groups_in_one_request(self):
+        _, initial = self.call()
+        self.http.reset_mock()
+        status, result = self.call(f"offset=6&snapshot={initial['snapshot']}")
         self.assertEqual(status, 200)
-        self.assertIsNone(last["next_offset"])
-        self.assertEqual(last["groups"][0]["group_index"], PAGE_SIZE)
-        self.assertEqual(last["groups"][0]["source"], self.groups[-1])
-        self.assertEqual(last["groups"][0]["lead_count"], self.groups[-1]["rows"])
+        self.http.assert_called_once()
+        body = json.loads(self.http.call_args.args[0].data)
+        self.assertEqual(json.loads(body["messages"][1]["content"])["groups"], self.groups[6:])
+        self.assertIsNone(result["next_offset"])
+        self.assertEqual([r["group_index"] for r in result["groups"]], list(range(6, 114)))
+        self.assertEqual([r["lead_count"] for r in result["groups"]], [r["rows"] for r in self.groups[6:]])
 
-    def test_directory_titles_roundtrip_and_examples_survive_fallback(self):
-        _, full, chunks, _ = catalogue()
-        def check(directory):
-            for entry in directory["chunks"]:
-                row = dict(zip(directory["columns"], entry))
-                chunk = chunks[row["chunk_id"]]
-                examples = [row["title_prefix"] + part for part in row["example_titles"]]
-                self.assertEqual(examples, [chunk["job_titles"][i] for i in chunk["example_title_indices"]])
-                self.assertEqual(row["summary"], chunk["summary"])
-                self.assertEqual((row["company_count"], row["persona_count"]),
-                                 (chunk["company_count"], chunk["persona_count"]))
-                self.assertEqual(directory["company_size_band_sets"][row["size_band_set_index"]],
-                                 chunk["company_size_bands"])
-                if "additional_job_titles" in row:
-                    titles = examples + [row["title_prefix"] + p for p in row["additional_job_titles"]]
-                    self.assertCountEqual(titles, chunk["job_titles"])
-        check(full)
-        def ask(prompt, directory, groups, model, key, budget):
-            if "additional_job_titles" in directory["columns"]:
-                raise RequestTooLarge
-            check(directory)
-            return {"groups": [{"group_index": i, "lead_count": g["rows"], "matches": [],
-                    "note": "No fit."} for i, g in enumerate(groups)], "requested_chunk_ids": []}
-        with patch("backend.chunk_selection.ask_groq", side_effect=ask):
-            self.assertEqual(self.call()[0], 200)
+    def test_directory_titles_roundtrip(self):
+        _, directory, chunks, _ = catalogue()
+        for entry in directory["chunks"]:
+            row = dict(zip(directory["columns"], entry))
+            chunk = chunks[row["chunk_id"]]
+            examples = [row["title_prefix"] + part for part in row["example_titles"]]
+            self.assertEqual(examples, [chunk["job_titles"][i] for i in chunk["example_title_indices"]])
+            self.assertEqual(row["summary"], chunk["summary"])
+            self.assertEqual((row["company_count"], row["persona_count"]),
+                             (chunk["company_count"], chunk["persona_count"]))
+            self.assertEqual(directory["company_size_band_sets"][row["size_band_set_index"]],
+                             chunk["company_size_bands"])
+            titles = examples + [row["title_prefix"] + p for p in row["additional_job_titles"]]
+            self.assertCountEqual(titles, chunk["job_titles"])
 
-    @patch("backend.chunk_selection.ask_groq")
-    def test_provider_size_fallback_keeps_every_chunk(self, ask):
-        def respond(prompt, directory, groups, model, key, budget):
-            if "additional_job_titles" in directory["columns"]:
-                raise RequestTooLarge
-            self.assertEqual(set(catalogue()[2]), {r[0] for r in directory["chunks"]})
-            self.assertTrue(all(r[1] for r in directory["chunks"]))
-            return {"groups": [{"group_index": i, "lead_count": g["rows"],
-                    "matches": [], "note": "No comparable work."}
-                    for i, g in enumerate(groups)], "requested_chunk_ids": []}
-        ask.side_effect = respond
-        self.assertEqual(self.call()[0], 200)
-        self.assertEqual(ask.call_count, 2)
-        self.assertIn("additional_job_titles", catalogue()[1]["columns"])
+    def test_truncated_answer_surfaces_without_splitting(self):
+        self.http.side_effect = lambda *a, **kw: io.BytesIO(
+            json.dumps({"choices": [{"finish_reason": "length"}]}).encode())
+        status, result = self.call()
+        self.assertEqual(status, 502)
+        self.assertIn("114 lead groups", result["error"])
+        self.assertIn("output limit", result["error"])
+        self.http.assert_called_once()
 
     def test_rejects_unlisted_chunk_and_validates_empty_matches(self):
         self.chosen = str(uuid4())
@@ -149,13 +145,18 @@ class ChunkSelectionTests(unittest.TestCase):
                 self.assertIn(quota, data["error"])
                 self.assertNotIn("private_org", data["error"])
 
-    def test_oversized_request_reported_as_429_uses_smaller_payload(self):
-        message = {"error": {"message": "on tokens per minute (TPM). Limit 8,000, Requested 9,500."}}
-        large = HTTPError("test", 429, "quota", {}, io.BytesIO(json.dumps(message).encode()))
-        def first_too_large(request, timeout):
-            if self.http.call_count == 1:
-                raise large
-            return self.groq(request, timeout)
-        self.http.side_effect = first_too_large
-        self.assertEqual(self.call()[0], 200)
-        self.assertEqual(self.http.call_count, 2)
+    def test_oversized_requests_surface_without_resending(self):
+        for code in (413, 429):
+            with self.subTest(code=code):
+                self.http.reset_mock()
+                detail = {"error": {"message": "private_org on tokens per minute (TPM). "
+                                    "Limit 8,000, Requested 9,500."}}
+                self.http.side_effect = HTTPError("test", code, "too large", {},
+                                                  io.BytesIO(json.dumps(detail).encode()))
+                status, result = self.call()
+                self.assertEqual(status, 413)
+                self.assertIn("114 lead groups", result["error"])
+                self.assertIn("8,000", result["error"])
+                self.assertIn("9,500", result["error"])
+                self.assertNotIn("private_org", result["error"])
+                self.http.assert_called_once()
