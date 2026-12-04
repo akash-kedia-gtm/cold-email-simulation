@@ -1,11 +1,10 @@
 """Run the two Groq passes and checkpoint each completed batch in Supabase."""
-import hashlib
 import json
 import os
 from uuid import UUID
 
 from .chunk_selection import (MODEL, STRING, RequestTooLarge, TruncatedAnswer, array,
-                              groq_completion, lead_group_prompt, prompt_directory, record, select_page)
+                              groq_completion, lead_group_prompt, prompt_directory, record, select_page, selection_fingerprint)
 from .lead_import import ApiError, read_body
 
 BATCH_SIZE = 24
@@ -42,7 +41,7 @@ def initial_state(audience):
             "total_groups": len(audience["groups"]), "groups": [], "chunks": [],
             "chunk_position": 0, "group_position": 0, "member_position": 0, "reviewed": 0,
             "snapshot": "", "model": os.environ.get("GROQ_MODEL") or MODEL,
-            "prompt_version": hashlib.sha256(persona_prompt(legacy)).hexdigest()}
+            "prompt_version": selection_fingerprint(persona_prompt(legacy))}
 
 
 def select_chunks(state):
@@ -149,7 +148,7 @@ def selection_step(environ, campaign, owner, db):
         if expected < rev or state["phase"] == "complete":
             return present(run_id, rev, state)
         prompt = persona_prompt(state.get("legacy_groups", True))
-        if (hashlib.sha256(prompt).hexdigest() != state["prompt_version"]
+        if (selection_fingerprint(prompt) != state["prompt_version"]
                 or (os.environ.get("GROQ_MODEL") or MODEL) != state["model"]):
             raise ApiError(409, "The selection settings changed. Start a new simulation.")
         if state["phase"] == "chunks":

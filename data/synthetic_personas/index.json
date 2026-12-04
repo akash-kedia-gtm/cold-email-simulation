@@ -1,5 +1,5 @@
 {
-  "schema_version": "1.0",
+  "schema_version": "1.1",
   "index_id": "8276b28b-bdee-456e-bcfb-4b0d0abf9554",
   "name": "Synthetic persona chunk index",
   "generated_at": "2026-12-04T05:39:04.624088+00:00",
@@ -21,16 +21,16 @@
     "all_chunks_match_planned_country_industry_department_and_seniority": true
   },
   "coverage_notes": [
-    "Each chunk is the live set of synthetic_personas rows whose generation_metadata.database_plan_id equals chunk_id. Full profiles and persona IDs remain in Supabase.",
-    "job_titles, cities, company_size_bands and company_stages are distinct values observed in the chunk. Their individual presence does not guarantee that every combination exists in one persona.",
-    "company_count counts distinct synthetic employer IDs within the chunk; it is not a count of real companies. Synthetic employer names do not establish a match to an uploaded real employer.",
-    "This catalogue is a dated snapshot. Refresh it after changing database plans, chunk membership or indexed persona attributes. Keep index_id stable for this catalogue and update generated_at; chunk IDs stay equal to the existing plan IDs.",
-    "The catalogue describes data. The user-supplied LLM selection instructions and the simulation workflow are configured separately."
+    "A chunk contains personas whose generation_metadata.database_plan_id equals its chunk_id. Profiles and persona IDs stay in Supabase.",
+    "Titles, cities, employer sizes and stages are observed per chunk. A single persona need not combine them all. example_title_indices are zero-based positions in job_titles.",
+    "company_count counts distinct fictional employer IDs. Employer names alone cannot establish a match to a real employer.",
+    "Refresh both files after changes to plans, membership or indexed attributes. Update generated_at and retain the catalogue and plan IDs.",
+    "Selection instructions and the simulation workflow are maintained separately."
   ],
   "chunks": [
     {
       "chunk_id": "8f33f760-2ee2-4d9e-9e60-81fdcad93dd5",
-      "summary": "This chunk represents junior Performance Marketing professionals at advertising agencies in India. It brings together paid search, paid social and marketing analysis roles, including Paid Search Associate, Paid Social Coordinator and Performance Marketing Analyst.",
+      "summary": "Junior performance marketers at Indian advertising agencies cover paid search, paid social and marketing analysis.",
       "country": "India",
       "industry": "Advertising Agencies",
       "department": "Performance Marketing",
@@ -64,11 +64,16 @@
       ],
       "persona_count": 500,
       "company_count": 100,
-      "role_count": 3
+      "role_count": 3,
+      "example_title_indices": [
+        0,
+        1,
+        2
+      ]
     },
     {
       "chunk_id": "c08e9234-f49c-4747-823a-9b0519b486d2",
-      "summary": "This chunk covers heads of Enterprise Applications at automotive manufacturers in India. The roles span business applications and ERP, with titles such as Head of Enterprise Applications, Head of Business Applications and Head of ERP Applications.",
+      "summary": "Enterprise applications heads at Indian automotive manufacturers oversee business applications and ERP.",
       "country": "India",
       "industry": "Automotive Manufacturing",
       "department": "Enterprise Applications",
@@ -102,11 +107,16 @@
       ],
       "persona_count": 500,
       "company_count": 175,
-      "role_count": 3
+      "role_count": 3,
+      "example_title_indices": [
+        1,
+        0,
+        2
+      ]
     },
     {
       "chunk_id": "1955aaa3-ef59-49fa-8cff-4299f522c81f",
-      "summary": "This chunk represents mid-level Learning and Development professionals at automotive manufacturers in India. It covers learning partnerships, training programmes and technical training, with titles such as Learning Partner, Learning Programme Manager and Technical Training Specialist.",
+      "summary": "Mid-level learning and development roles at Indian automotive manufacturers cover learning partnerships, training programmes and technical training.",
       "country": "India",
       "industry": "Automotive Manufacturing",
       "department": "Learning and Development",
@@ -140,11 +150,16 @@
       ],
       "persona_count": 500,
       "company_count": 225,
-      "role_count": 3
+      "role_count": 3,
+      "example_title_indices": [
+        0,
+        1,
+        2
+      ]
     },
     {
       "chunk_id": "0347fdbc-27cb-4ef8-b86f-8d11de1bd47f",
-      "summary": "This chunk covers People Operations directors at business process outsourcing companies in India. Its mix of employee services, HR shared services and people systems includes Director of People Operations, Director of HR Shared Services and Director of People Systems.",
+      "summary": "People operations directors at Indian business process outsourcing firms oversee employee services, HR shared services and people systems.",
       "country": "India",
       "industry": "Business Process Outsourcing",
       "department": "People Operations",
@@ -184,11 +199,16 @@
       ],
       "persona_count": 500,
       "company_count": 325,
-      "role_count": 7
+      "role_count": 7,
+      "example_title_indices": [
+        4,
+        3,
+        5
+      ]
     },
     {
       "chunk_id": "6d6fcbb1-eedd-4b59-8c8c-757261d79334",
-      "summary": "This chunk represents heads of Demand Generation at cybersecurity services companies in India. It spans account-based marketing and pipeline marketing, with titles such as Head of Demand Generation, Head of ABM and Head of Pipeline Marketing.",
+      "summary": "Demand generation heads at Indian cybersecurity services firms lead account-based and pipeline marketing.",
       "country": "India",
       "industry": "Cybersecurity Services",
       "department": "Demand Generation",
@@ -225,11 +245,16 @@
       ],
       "persona_count": 500,
       "company_count": 375,
-      "role_count": 4
+      "role_count": 4,
+      "example_title_indices": [
+        1,
+        0,
+        3
+      ]
     },
     {
       "chunk_id": "8c9af8e0-1ef9-4a83-88a6-e31acbcee650",
-      "summary": "This chunk covers VP-level Finance professionals at general insurance companies in India. It brings together finance leadership, finance operations and financial control through titles such as VP of Finance, VP of Finance Operations and VP of Financial Control.",
+      "summary": "Finance VPs at Indian general insurers lead finance, finance operations and financial control.",
       "country": "India",
       "industry": "General Insurance",
       "department": "Finance",
@@ -265,11 +290,16 @@
       ],
       "persona_count": 500,
       "company_count": 425,
-      "role_count": 3
+      "role_count": 3,
+      "example_title_indices": [
+        0,
+        1,
+        2
+      ]
     },
     {
       "chunk_id": "e027f973-afee-4dd8-8e5e-3155624f8c71",
-      "summary": "This chunk represents heads of Accounting at hospitals in India. Its roles cover financial accounting, financial control and the general ledger, including Head of Accounting, Head of Financial Control and Head of General Ledger.",
+      "summary": "Accounting heads at Indian hospitals oversee financial accounting, financial control and the general ledger.",
       "country": "India",
       "industry": "Hospitals",
       "department": "Accounting",
@@ -306,11 +336,16 @@
       ],
       "persona_count": 500,
       "company_count": 325,
-      "role_count": 4
+      "role_count": 4,
+      "example_title_indices": [
+        0,
+        2,
+        3
+      ]
     },
     {
       "chunk_id": "fe13464d-2091-4a00-b9d4-02d6644ce057",
-      "summary": "This chunk covers heads of Channel Sales at industrial machinery companies in India. It spans dealer development, distributor sales and partner channels, with titles such as Head of Channel Sales, Head of Dealer Development and Head of Distributor Sales.",
+      "summary": "Channel sales heads at Indian industrial machinery companies develop dealers, distributors and partner channels.",
       "country": "India",
       "industry": "Industrial Machinery",
       "department": "Channel Sales",
@@ -352,11 +387,16 @@
       ],
       "persona_count": 500,
       "company_count": 425,
-      "role_count": 9
+      "role_count": 9,
+      "example_title_indices": [
+        1,
+        3,
+        5
+      ]
     },
     {
       "chunk_id": "04de5efe-846f-4fd1-8de8-06ca451b2d83",
-      "summary": "This chunk represents executive-level Human Resources leaders at IT consulting and systems integration companies in India. It groups Chief Human Resources Officer, Chief People Officer and Chief People and Culture Officer personas within the same senior leadership segment.",
+      "summary": "HR executives at Indian IT consulting and systems integration firms lead HR, people and culture.",
       "country": "India",
       "industry": "IT Consulting and Systems Integration",
       "department": "Human Resources",
@@ -392,11 +432,16 @@
       ],
       "persona_count": 500,
       "company_count": 500,
-      "role_count": 3
+      "role_count": 3,
+      "example_title_indices": [
+        0,
+        2,
+        1
+      ]
     },
     {
       "chunk_id": "f39fd2c3-6f4e-4d25-9b5a-d2dad5ec6621",
-      "summary": "This chunk covers Identity and Access Management directors at IT consulting and systems integration companies in India. It spans identity governance, privileged access and workforce identity, with titles such as Director of Identity and Access Management, Director of Identity Governance and Director of Privileged Access.",
+      "summary": "Identity and access management directors at Indian IT consulting and systems integration firms cover identity governance, privileged access and workforce identity.",
       "country": "India",
       "industry": "IT Consulting and Systems Integration",
       "department": "Identity and Access Management",
@@ -439,11 +484,16 @@
       ],
       "persona_count": 500,
       "company_count": 275,
-      "role_count": 10
+      "role_count": 10,
+      "example_title_indices": [
+        4,
+        6,
+        8
+      ]
     },
     {
       "chunk_id": "2af60df2-c7a8-45fe-88ed-6c943f8ca026",
-      "summary": "This chunk represents VP-level Talent Acquisition leaders at IT consulting and systems integration companies in India. It covers global recruiting, technical hiring and recruitment operations, including VP of Talent Acquisition, VP of Global Recruiting and VP of Technical Recruiting.",
+      "summary": "Talent acquisition VPs at Indian IT consulting and systems integration firms oversee global recruiting, technical hiring and recruitment operations.",
       "country": "India",
       "industry": "IT Consulting and Systems Integration",
       "department": "Talent Acquisition",
@@ -485,11 +535,16 @@
       ],
       "persona_count": 500,
       "company_count": 300,
-      "role_count": 9
+      "role_count": 9,
+      "example_title_indices": [
+        5,
+        2,
+        8
+      ]
     },
     {
       "chunk_id": "23179d35-234e-4073-87d2-d969498bd45a",
-      "summary": "This chunk covers heads of Growth Marketing at payments and merchant services companies in India. It brings together acquisition, growth experimentation and merchant marketing roles, including Head of Growth Marketing, Head of Merchant Acquisition and Head of Growth Experimentation.",
+      "summary": "Growth marketing heads at Indian payment and merchant services firms cover acquisition, growth experiments and merchant marketing.",
       "country": "India",
       "industry": "Payments and Merchant Services",
       "department": "Growth Marketing",
@@ -530,11 +585,16 @@
       ],
       "persona_count": 500,
       "company_count": 200,
-      "role_count": 10
+      "role_count": 10,
+      "example_title_indices": [
+        5,
+        8,
+        4
+      ]
     },
     {
       "chunk_id": "a3958b04-b405-42b0-a53d-9859a9ff90a4",
-      "summary": "This chunk represents VP-level Partnerships leaders at payments and merchant services companies in India. The roles span banking relationships, merchant partnerships, platform partnerships and strategic alliances, with titles such as VP of Banking Partnerships, VP of Merchant Partnerships and VP of Strategic Alliances.",
+      "summary": "Partnerships VPs at Indian payment and merchant services firms manage banking, merchant and platform partnerships and strategic alliances.",
       "country": "India",
       "industry": "Payments and Merchant Services",
       "department": "Partnerships",
@@ -573,11 +633,16 @@
       ],
       "persona_count": 500,
       "company_count": 100,
-      "role_count": 8
+      "role_count": 8,
+      "example_title_indices": [
+        0,
+        3,
+        7
+      ]
     },
     {
       "chunk_id": "69eeec74-ed5f-422c-b5b2-56dd60da6f6c",
-      "summary": "This chunk covers heads of Business Systems at road freight companies in India. It brings together fleet, logistics and transport applications with broader business platforms, including Head of Business Systems, Head of Fleet Applications and Head of Logistics Applications.",
+      "summary": "Business systems heads at Indian road freight firms oversee fleet, logistics and transport applications and broader business platforms.",
       "country": "India",
       "industry": "Road Freight",
       "department": "Business Systems",
@@ -619,11 +684,16 @@
       ],
       "persona_count": 500,
       "company_count": 375,
-      "role_count": 9
+      "role_count": 9,
+      "example_title_indices": [
+        2,
+        4,
+        5
+      ]
     },
     {
       "chunk_id": "deadb491-4f79-4c66-98b5-d50d7eb81ee8",
-      "summary": "This chunk represents heads of Financial Planning and Analysis at SaaS companies in India. It spans commercial planning, forecasting and strategic finance, with titles such as Head of Commercial FP&A, Head of Financial Forecasting and Head of Strategic Finance.",
+      "summary": "Financial planning and analysis heads at Indian SaaS firms cover commercial planning, forecasting and strategic finance.",
       "country": "India",
       "industry": "SaaS",
       "department": "Financial Planning and Analysis",
@@ -659,11 +729,16 @@
       ],
       "persona_count": 500,
       "company_count": 225,
-      "role_count": 5
+      "role_count": 5,
+      "example_title_indices": [
+        0,
+        2,
+        4
+      ]
     },
     {
       "chunk_id": "f207dedb-9e56-4e68-97e0-0a61be7f2b0a",
-      "summary": "This chunk covers head-level GTM leaders at SaaS companies in India. It brings together overall go-to-market leadership, GTM operations and GTM strategy through the titles Head of GTM, Head of GTM Operations and Head of GTM Strategy.",
+      "summary": "GTM heads at Indian SaaS firms lead go-to-market work, operations and strategy.",
       "country": "India",
       "industry": "SaaS",
       "department": "GTM",
@@ -701,11 +776,16 @@
       ],
       "persona_count": 500,
       "company_count": 500,
-      "role_count": 3
+      "role_count": 3,
+      "example_title_indices": [
+        0,
+        1,
+        2
+      ]
     },
     {
       "chunk_id": "e5fcca04-07f7-4fe5-a04e-8ee47e189a94",
-      "summary": "This chunk represents Revenue Operations directors at SaaS companies in India. It covers commercial operations, GTM operations, revenue planning and revenue systems, including Director of Revenue Operations, Director of Commercial Operations and Director of Revenue Systems.",
+      "summary": "Revenue operations directors at Indian SaaS firms cover commercial and GTM operations, revenue planning and revenue systems.",
       "country": "India",
       "industry": "SaaS",
       "department": "Revenue Operations",
@@ -741,11 +821,16 @@
       ],
       "persona_count": 500,
       "company_count": 150,
-      "role_count": 5
+      "role_count": 5,
+      "example_title_indices": [
+        2,
+        0,
+        4
+      ]
     },
     {
       "chunk_id": "168908e0-b31d-4dd1-9377-f623fcec67aa",
-      "summary": "This chunk covers heads of Talent Acquisition at architecture and engineering services companies in the UK. It spans technical recruitment, talent sourcing and recruitment operations, with titles such as Head of Talent Acquisition, Head of Technical Recruitment and Head of Recruitment Operations.",
+      "summary": "Talent acquisition heads at UK architecture and engineering services firms oversee technical recruitment, sourcing and recruitment operations.",
       "country": "UK",
       "industry": "Architecture and Engineering Services",
       "department": "Talent Acquisition",
@@ -784,11 +869,16 @@
       ],
       "persona_count": 500,
       "company_count": 500,
-      "role_count": 4
+      "role_count": 4,
+      "example_title_indices": [
+        1,
+        3,
+        0
+      ]
     },
     {
       "chunk_id": "f57ac1d2-95e0-4e78-9230-57e9e4c2baec",
-      "summary": "This chunk represents heads of Internal Audit at asset and wealth management companies in the UK. Its roles span investment, operational, technology and risk-based audit, including Head of Internal Audit, Head of Investment Audit and Head of Technology Audit.",
+      "summary": "Internal audit heads at UK asset and wealth managers cover investment, operational, technology and risk-based audits.",
       "country": "UK",
       "industry": "Asset and Wealth Management",
       "department": "Internal Audit",
@@ -829,11 +919,16 @@
       ],
       "persona_count": 500,
       "company_count": 250,
-      "role_count": 6
+      "role_count": 6,
+      "example_title_indices": [
+        1,
+        2,
+        5
+      ]
     },
     {
       "chunk_id": "f6b7bd75-f829-4dc7-ab45-47517980aded",
-      "summary": "This chunk covers Content Marketing directors at business process outsourcing companies in the UK. It brings together brand content, editorial work, customer stories, SEO and thought leadership, with titles such as Director of Content Marketing, Director of Thought Leadership and Editorial Director.",
+      "summary": "Content marketing directors at UK business process outsourcing firms lead brand content, editorial work, customer stories, SEO and thought leadership.",
       "country": "UK",
       "industry": "Business Process Outsourcing",
       "department": "Content Marketing",
@@ -875,11 +970,16 @@
       ],
       "persona_count": 500,
       "company_count": 125,
-      "role_count": 9
+      "role_count": 9,
+      "example_title_indices": [
+        1,
+        7,
+        8
+      ]
     },
     {
       "chunk_id": "54962b0f-666c-44f0-92fd-ecd97609deae",
-      "summary": "This chunk represents Compensation and Benefits directors at commercial banks in the UK. It covers compensation, employee benefits and total reward, with titles such as Director of Compensation and Benefits, Director of Total Reward and Director of Benefits.",
+      "summary": "Compensation and benefits directors at UK commercial banks oversee pay, employee benefits and total reward.",
       "country": "UK",
       "industry": "Commercial Banking",
       "department": "Compensation and Benefits",
@@ -919,11 +1019,16 @@
       ],
       "persona_count": 500,
       "company_count": 400,
-      "role_count": 5
+      "role_count": 5,
+      "example_title_indices": [
+        2,
+        3,
+        0
+      ]
     },
     {
       "chunk_id": "2817f180-ad9f-4cef-8c0c-5fc915e3713d",
-      "summary": "This chunk covers senior People Analytics professionals at commercial banks in the UK. Its analyst and consulting roles span HR data, workforce analysis and people insights, including Senior People Analyst, Senior HR Data Analyst and Lead People Analytics Consultant.",
+      "summary": "Senior people analytics roles at UK commercial banks span analysis and consulting on HR data, workforce analysis and people insights.",
       "country": "UK",
       "industry": "Commercial Banking",
       "department": "People Analytics",
@@ -964,11 +1069,16 @@
       ],
       "persona_count": 500,
       "company_count": 475,
-      "role_count": 6
+      "role_count": 6,
+      "example_title_indices": [
+        2,
+        1,
+        0
+      ]
     },
     {
       "chunk_id": "ee53d124-340a-4d71-ab64-cf1c46c739d3",
-      "summary": "This chunk represents heads of IT Operations at commercial construction companies in the UK. It spans infrastructure operations, IT support and site service delivery, with titles such as Head of IT Operations, Head of IT Service Delivery and Head of Site IT Operations.",
+      "summary": "IT operations heads at UK commercial construction firms oversee infrastructure operations, IT support and site service delivery.",
       "country": "UK",
       "industry": "Commercial Construction",
       "department": "IT Operations",
@@ -1006,11 +1116,16 @@
       ],
       "persona_count": 500,
       "company_count": 100,
-      "role_count": 5
+      "role_count": 5,
+      "example_title_indices": [
+        1,
+        2,
+        4
+      ]
     },
     {
       "chunk_id": "d5e06a75-2ffa-46d1-9d48-e2843f5a3204",
-      "summary": "This chunk covers heads of Accounts Receivable at freight forwarding and customs brokerage companies in the UK. It brings together credit control, cash application, collections and order-to-cash roles, including Head of Accounts Receivable, Head of Credit Control and Head of Cash Application.",
+      "summary": "Accounts receivable heads at UK freight forwarders and customs brokers manage credit control, cash application, collections and order-to-cash.",
       "country": "UK",
       "industry": "Freight Forwarding and Customs Brokerage",
       "department": "Accounts Receivable",
@@ -1055,11 +1170,16 @@
       ],
       "persona_count": 500,
       "company_count": 400,
-      "role_count": 10
+      "role_count": 10,
+      "example_title_indices": [
+        0,
+        5,
+        2
+      ]
     },
     {
       "chunk_id": "8c9e7235-1048-40ea-a541-abdb148eb3ef",
-      "summary": "This chunk represents Information Security directors at hospitals in the UK. It spans cyber defence, security assurance, information risk and security operations, with titles such as Director of Information Security, Director of Cyber Defence and Director of Security Operations.",
+      "summary": "Information security directors at UK hospitals oversee cyber defence, security assurance, information risk and security operations.",
       "country": "UK",
       "industry": "Hospitals",
       "department": "Information Security",
@@ -1100,11 +1220,16 @@
       ],
       "persona_count": 500,
       "company_count": 425,
-      "role_count": 6
+      "role_count": 6,
+      "example_title_indices": [
+        2,
+        0,
+        4
+      ]
     },
     {
       "chunk_id": "f954f8d3-3c01-4b0a-a20e-e216684d31a6",
-      "summary": "This chunk covers Sales Operations directors at IT consulting and systems integration companies in the UK. It includes sales planning, productivity, systems and insights roles, with titles such as Sales Operations Director, Director of Sales Planning and Director of Sales Systems.",
+      "summary": "Sales operations directors at UK IT consulting and systems integration firms cover sales planning, productivity, systems and insights.",
       "country": "UK",
       "industry": "IT Consulting and Systems Integration",
       "department": "Sales Operations",
@@ -1146,11 +1271,16 @@
       ],
       "persona_count": 500,
       "company_count": 500,
-      "role_count": 7
+      "role_count": 7,
+      "example_title_indices": [
+        6,
+        2,
+        4
+      ]
     },
     {
       "chunk_id": "21250e04-81a0-4ecd-af0d-98a8f00dc99f",
-      "summary": "This chunk represents Business Development directors at management consulting companies in the UK. It spans new business, client development, bid development and strategic growth, including Director of Business Development, Director of New Business and Director of Client Development.",
+      "summary": "Business development directors at UK management consultancies lead new business, client development, bids and strategic growth.",
       "country": "UK",
       "industry": "Management Consulting",
       "department": "Business Development",
@@ -1189,11 +1319,16 @@
       ],
       "persona_count": 500,
       "company_count": 175,
-      "role_count": 6
+      "role_count": 6,
+      "example_title_indices": [
+        1,
+        3,
+        2
+      ]
     },
     {
       "chunk_id": "05294762-314d-4edf-997d-12e7cd5cf600",
-      "summary": "This chunk covers executive-level Finance leaders at management consulting companies in the UK. It brings together Chief Financial Officer, Group CFO and Group Finance Director personas within a senior finance leadership segment.",
+      "summary": "Finance executives at UK management consultancies lead finance at company or group level.",
       "country": "UK",
       "industry": "Management Consulting",
       "department": "Finance",
@@ -1231,11 +1366,16 @@
       ],
       "persona_count": 500,
       "company_count": 500,
-      "role_count": 3
+      "role_count": 3,
+      "example_title_indices": [
+        0,
+        1,
+        2
+      ]
     },
     {
       "chunk_id": "0e189fb1-eadf-4cc3-961a-c6fbbbe22ee4",
-      "summary": "This chunk represents heads of Partner Enablement at networking equipment companies in the UK. It covers channel training, partner certification, technical enablement and partner readiness, with titles such as Head of Partner Enablement, Head of Channel Training and Head of Partner Certification.",
+      "summary": "Partner enablement heads at UK networking equipment firms lead channel training, partner certification, technical enablement and partner readiness.",
       "country": "UK",
       "industry": "Networking Equipment",
       "department": "Partner Enablement",
@@ -1275,11 +1415,16 @@
       ],
       "persona_count": 500,
       "company_count": 275,
-      "role_count": 5
+      "role_count": 5,
+      "example_title_indices": [
+        2,
+        0,
+        1
+      ]
     },
     {
       "chunk_id": "b8c6a0af-f699-48c0-b66d-e266f34fb909",
-      "summary": "This chunk covers Demand Generation directors at SaaS companies in the UK. It spans account-based marketing, integrated campaigns and pipeline marketing, including Director of Demand Generation, Director of ABM and Director of Pipeline Marketing.",
+      "summary": "Demand generation directors at UK SaaS firms oversee account-based marketing, integrated campaigns and pipeline marketing.",
       "country": "UK",
       "industry": "SaaS",
       "department": "Demand Generation",
@@ -1319,11 +1464,16 @@
       ],
       "persona_count": 500,
       "company_count": 450,
-      "role_count": 5
+      "role_count": 5,
+      "example_title_indices": [
+        1,
+        0,
+        3
+      ]
     },
     {
       "chunk_id": "30a6c8d1-5c20-45e2-bf38-ce07992ac9b3",
-      "summary": "This chunk represents heads of Lifecycle Marketing at software publishing companies in the UK. Its mix of CRM, lifecycle campaigns and customer marketing automation includes Head of Lifecycle Marketing, Head of CRM Marketing and Head of Customer Marketing Automation.",
+      "summary": "Lifecycle marketing heads at UK software publishers oversee CRM, lifecycle campaigns and customer marketing automation.",
       "country": "UK",
       "industry": "Software Publishing",
       "department": "Lifecycle Marketing",
@@ -1361,11 +1511,16 @@
       ],
       "persona_count": 500,
       "company_count": 475,
-      "role_count": 3
+      "role_count": 3,
+      "example_title_indices": [
+        2,
+        0,
+        1
+      ]
     },
     {
       "chunk_id": "8c49f92e-235b-4828-b8d1-a34a486ef02a",
-      "summary": "This chunk covers Workplace Technology directors at specialty retailers in the UK. It spans the digital workplace, end-user computing and retail workplace systems, with titles such as Director of Workplace Technology, Director of Digital Workplace and Director of End User Computing.",
+      "summary": "Workplace technology directors at UK specialty retailers cover digital workplaces, end-user computing and retail workplace systems.",
       "country": "UK",
       "industry": "Specialty Retail",
       "department": "Workplace Technology",
@@ -1402,11 +1557,16 @@
       ],
       "persona_count": 500,
       "company_count": 200,
-      "role_count": 4
+      "role_count": 4,
+      "example_title_indices": [
+        3,
+        0,
+        1
+      ]
     },
     {
       "chunk_id": "e5b6e0eb-1fcf-41c7-83a7-c285de5af1cf",
-      "summary": "This chunk represents senior Content Marketing professionals at streaming media companies in the UK. It brings together content production, audience editing, editorial strategy and SEO content, including Senior Content Marketing Manager, Senior Audience Editor and Senior SEO Content Strategist.",
+      "summary": "Senior content marketers at UK streaming media firms handle content production, audience editing, editorial strategy and SEO content.",
       "country": "UK",
       "industry": "Streaming Media",
       "department": "Content Marketing",
@@ -1448,11 +1608,16 @@
       ],
       "persona_count": 500,
       "company_count": 375,
-      "role_count": 7
+      "role_count": 7,
+      "example_title_indices": [
+        3,
+        1,
+        6
+      ]
     },
     {
       "chunk_id": "2c84fc76-6e9e-48c2-b38b-eb6175641910",
-      "summary": "This chunk covers VP-level Enterprise Sales leaders at cloud infrastructure and hosting companies in the USA. It spans enterprise new business, regional sales leadership and strategic accounts, with titles such as VP of Enterprise Sales, VP of Enterprise New Business and VP of Strategic Accounts.",
+      "summary": "Enterprise sales VPs at US cloud infrastructure and hosting firms lead enterprise new business, regional sales and strategic accounts.",
       "country": "USA",
       "industry": "Cloud Infrastructure and Hosting",
       "department": "Enterprise Sales",
@@ -1493,11 +1658,16 @@
       ],
       "persona_count": 500,
       "company_count": 250,
-      "role_count": 4
+      "role_count": 4,
+      "example_title_indices": [
+        2,
+        1,
+        3
+      ]
     },
     {
       "chunk_id": "18ec35d8-2abe-4238-b8e1-828027cd0341",
-      "summary": "This chunk represents Network Operations directors at cloud infrastructure and hosting companies in the USA. It includes backbone operations, network assurance, delivery and reliability, with titles such as Director of Network Operations, Director of Backbone Operations and Director of Network Reliability.",
+      "summary": "Network operations directors at US cloud infrastructure and hosting firms oversee backbone operations, network assurance, delivery and reliability.",
       "country": "USA",
       "industry": "Cloud Infrastructure and Hosting",
       "department": "Network Operations",
@@ -1538,11 +1708,16 @@
       ],
       "persona_count": 500,
       "company_count": 125,
-      "role_count": 6
+      "role_count": 6,
+      "example_title_indices": [
+        3,
+        0,
+        4
+      ]
     },
     {
       "chunk_id": "2867d048-4be6-42a5-be5f-6f2a9f388a17",
-      "summary": "This chunk covers executive-level Information Technology leaders at commercial banks in the USA. It groups Chief Information Officer, Chief Information and Technology Officer and Group CIO personas within a senior technology leadership segment.",
+      "summary": "IT executives at US commercial banks lead information and technology functions at company or group level.",
       "country": "USA",
       "industry": "Commercial Banking",
       "department": "Information Technology",
@@ -1582,11 +1757,16 @@
       ],
       "persona_count": 500,
       "company_count": 500,
-      "role_count": 3
+      "role_count": 3,
+      "example_title_indices": [
+        1,
+        0,
+        2
+      ]
     },
     {
       "chunk_id": "125d943f-3e20-4704-8cd8-381b77f348ca",
-      "summary": "This chunk represents Tax directors at consumer electronics companies in the USA. It spans corporate, international and indirect tax, transfer pricing and tax reporting, including Director of Corporate Tax, Director of International Tax and Director of Transfer Pricing.",
+      "summary": "Tax directors at US consumer electronics firms cover corporate, international and indirect tax, transfer pricing and tax reporting.",
       "country": "USA",
       "industry": "Consumer Electronics",
       "department": "Tax",
@@ -1629,11 +1809,16 @@
       ],
       "persona_count": 500,
       "company_count": 175,
-      "role_count": 8
+      "role_count": 8,
+      "example_title_indices": [
+        0,
+        2,
+        6
+      ]
     },
     {
       "chunk_id": "a4df7bda-58a9-46fe-be9b-6b5db240af9c",
-      "summary": "This chunk covers heads of Sales Enablement at cybersecurity services companies in the USA. It brings together sales coaching, onboarding, training and technical enablement, with titles such as Head of Sales Enablement, Head of Sales Coaching and Head of Technical Sales Enablement.",
+      "summary": "Sales enablement heads at US cybersecurity services firms oversee sales coaching, onboarding, training and technical enablement.",
       "country": "USA",
       "industry": "Cybersecurity Services",
       "department": "Sales Enablement",
@@ -1680,11 +1865,16 @@
       ],
       "persona_count": 500,
       "company_count": 325,
-      "role_count": 10
+      "role_count": 10,
+      "example_title_indices": [
+        4,
+        3,
+        9
+      ]
     },
     {
       "chunk_id": "4635eb8b-22ce-41cd-8f16-9cfe2dcaba96",
-      "summary": "This chunk represents mid-level Lifecycle Marketing professionals at e-commerce retailers in the USA. It covers CRM campaigns, email marketing, customer journeys, loyalty and retention, with titles such as Lifecycle Marketing Manager, Email Marketing Manager and Retention Marketing Manager.",
+      "summary": "Mid-level lifecycle marketers at US e-commerce retailers cover CRM campaigns, email marketing, customer journeys, loyalty and retention.",
       "country": "USA",
       "industry": "E-commerce Retail",
       "department": "Lifecycle Marketing",
@@ -1729,11 +1919,16 @@
       ],
       "persona_count": 500,
       "company_count": 275,
-      "role_count": 8
+      "role_count": 8,
+      "example_title_indices": [
+        5,
+        3,
+        7
+      ]
     },
     {
       "chunk_id": "caee6172-d677-4f00-a0ed-f2d9df371e6b",
-      "summary": "This chunk covers Treasury directors at e-commerce retailers in the USA. Its roles span cash management, liquidity, treasury operations and treasury risk, including Director of Treasury, Director of Cash Management and Director of Liquidity.",
+      "summary": "Treasury directors at US e-commerce retailers oversee cash management, liquidity, treasury operations and treasury risk.",
       "country": "USA",
       "industry": "E-commerce Retail",
       "department": "Treasury",
@@ -1775,11 +1970,16 @@
       ],
       "persona_count": 500,
       "company_count": 150,
-      "role_count": 7
+      "role_count": 7,
+      "example_title_indices": [
+        3,
+        0,
+        2
+      ]
     },
     {
       "chunk_id": "c3c352b6-33e7-460a-af64-879af6d6795e",
-      "summary": "This chunk represents heads of Enterprise Architecture at general insurance companies in the USA. It spans business, data, integration, solution and technology architecture, with titles such as Head of Enterprise Architecture, Head of Business Architecture and Head of Integration Architecture.",
+      "summary": "Enterprise architecture heads at US general insurers cover business, data, integration, solution and technology architecture.",
       "country": "USA",
       "industry": "General Insurance",
       "department": "Enterprise Architecture",
@@ -1823,11 +2023,16 @@
       ],
       "persona_count": 500,
       "company_count": 450,
-      "role_count": 7
+      "role_count": 7,
+      "example_title_indices": [
+        3,
+        1,
+        4
+      ]
     },
     {
       "chunk_id": "3ce9c9ad-e934-4b24-a61a-c5ac70c6ae02",
-      "summary": "This chunk covers executive-level Human Resources leaders at hospitals in the USA. It brings together Chief Human Resources Officer, Chief People Officer and Chief People and Culture Officer personas within a senior people leadership segment.",
+      "summary": "HR executives at US hospitals lead HR, people and culture.",
       "country": "USA",
       "industry": "Hospitals",
       "department": "Human Resources",
@@ -1867,11 +2072,16 @@
       ],
       "persona_count": 500,
       "company_count": 500,
-      "role_count": 3
+      "role_count": 3,
+      "example_title_indices": [
+        0,
+        2,
+        1
+      ]
     },
     {
       "chunk_id": "5f740643-71c6-4f14-bf6c-e81224478943",
-      "summary": "This chunk represents entry-level People Operations professionals at hotels and resorts in the USA. It covers onboarding, employee services and HR administration, with titles such as People Operations Assistant, HR Coordinator and Onboarding Assistant.",
+      "summary": "Entry-level people operations staff at US hotels and resorts handle onboarding, employee services and HR administration.",
       "country": "USA",
       "industry": "Hotels and Resorts",
       "department": "People Operations",
@@ -1916,11 +2126,16 @@
       ],
       "persona_count": 500,
       "company_count": 400,
-      "role_count": 8
+      "role_count": 8,
+      "example_title_indices": [
+        6,
+        1,
+        5
+      ]
     },
     {
       "chunk_id": "e3220e39-60ec-4c47-badd-d8cb22655fa6",
-      "summary": "This chunk covers Accounts Payable directors at industrial distribution companies in the USA. It spans invoice processing, supplier payments, shared services and procure-to-pay operations, including Director of Accounts Payable, Director of Vendor Payments and Director of Procure to Pay.",
+      "summary": "Accounts payable directors at US industrial distributors oversee invoice processing, supplier payments, shared services and procure-to-pay.",
       "country": "USA",
       "industry": "Industrial Distribution",
       "department": "Accounts Payable",
@@ -1965,11 +2180,16 @@
       ],
       "persona_count": 500,
       "company_count": 475,
-      "role_count": 8
+      "role_count": 8,
+      "example_title_indices": [
+        0,
+        6,
+        5
+      ]
     },
     {
       "chunk_id": "01b347ca-572d-4ed0-ad46-54ef64d57434",
-      "summary": "This chunk represents VP-level Growth Marketing leaders at IT consulting and systems integration companies in the USA. It covers acquisition marketing, digital growth and demand programmes, with titles such as VP of Growth Marketing, VP of Acquisition Marketing and VP of Demand and Growth.",
+      "summary": "Growth marketing VPs at US IT consulting and systems integration firms oversee acquisition marketing, digital growth and demand programmes.",
       "country": "USA",
       "industry": "IT Consulting and Systems Integration",
       "department": "Growth Marketing",
@@ -2012,11 +2232,16 @@
       ],
       "persona_count": 500,
       "company_count": 300,
-      "role_count": 6
+      "role_count": 6,
+      "example_title_indices": [
+        4,
+        0,
+        2
+      ]
     },
     {
       "chunk_id": "96b4087f-80ea-4d81-a1fa-b1a24efd9ad2",
-      "summary": "This chunk covers head-level GTM leaders at SaaS companies in the USA. It brings together overall go-to-market leadership, GTM operations and GTM strategy through the titles Head of GTM, Head of GTM Operations and Head of GTM Strategy.",
+      "summary": "GTM heads at US SaaS firms lead go-to-market work, operations and strategy.",
       "country": "USA",
       "industry": "SaaS",
       "department": "GTM",
@@ -2054,11 +2279,16 @@
       ],
       "persona_count": 500,
       "company_count": 500,
-      "role_count": 3
+      "role_count": 3,
+      "example_title_indices": [
+        0,
+        1,
+        2
+      ]
     },
     {
       "chunk_id": "98fb7e96-28de-4069-b5d0-8a41863166cd",
-      "summary": "This chunk represents Marketing Operations directors at SaaS companies in the USA. It spans marketing automation, analytics, campaign operations, data and technology, with titles such as Director of Marketing Operations, Director of Marketing Automation and Director of Marketing Technology.",
+      "summary": "Marketing operations directors at US SaaS firms oversee marketing automation, analytics, campaign operations, data and technology.",
       "country": "USA",
       "industry": "SaaS",
       "department": "Marketing Operations",
@@ -2100,11 +2330,16 @@
       ],
       "persona_count": 500,
       "company_count": 200,
-      "role_count": 7
+      "role_count": 7,
+      "example_title_indices": [
+        4,
+        2,
+        6
+      ]
     },
     {
       "chunk_id": "53543acd-2a34-4a88-9fbc-8df6f9cd8ee5",
-      "summary": "This chunk covers VP-level Infrastructure Engineering leaders at software publishing companies in the USA. It spans cloud infrastructure, platform infrastructure, production operations and reliability, including VP of Infrastructure Engineering, VP of Cloud Infrastructure and VP of Infrastructure Reliability.",
+      "summary": "Infrastructure engineering VPs at US software publishers oversee cloud and platform infrastructure, production operations and reliability.",
       "country": "USA",
       "industry": "Software Publishing",
       "department": "Infrastructure Engineering",
@@ -2149,11 +2384,16 @@
       ],
       "persona_count": 500,
       "company_count": 350,
-      "role_count": 8
+      "role_count": 8,
+      "example_title_indices": [
+        3,
+        0,
+        5
+      ]
     },
     {
       "chunk_id": "7e85cc02-e204-4be1-9c89-a0743b753bcb",
-      "summary": "This chunk represents Revenue Enablement directors at software publishing companies in the USA. Its mix of commercial readiness and go-to-market enablement includes Director of Revenue Enablement, Director of Commercial Readiness and Director of GTM Enablement.",
+      "summary": "Revenue enablement directors at US software publishers lead commercial readiness and go-to-market enablement.",
       "country": "USA",
       "industry": "Software Publishing",
       "department": "Revenue Enablement",
@@ -2193,11 +2433,16 @@
       ],
       "persona_count": 500,
       "company_count": 350,
-      "role_count": 3
+      "role_count": 3,
+      "example_title_indices": [
+        2,
+        0,
+        1
+      ]
     },
     {
       "chunk_id": "ea5fdad4-168c-4774-bd9d-b356f0d20344",
-      "summary": "This chunk covers heads of Deal Desk at technology distribution companies in the USA. It brings together pricing, commercial terms, deal structuring and approvals, with titles such as Head of Deal Desk, Head of Commercial Approvals and Head of Deal Structuring.",
+      "summary": "Deal desk heads at US technology distributors oversee pricing, commercial terms, deal structuring and approvals.",
       "country": "USA",
       "industry": "Technology Distribution",
       "department": "Deal Desk",
@@ -2244,11 +2489,16 @@
       ],
       "persona_count": 500,
       "company_count": 450,
-      "role_count": 10
+      "role_count": 10,
+      "example_title_indices": [
+        4,
+        2,
+        7
+      ]
     },
     {
       "chunk_id": "13981ff7-d35d-4c39-8b95-232111ba79b3",
-      "summary": "This chunk represents Billing and Collections directors at telecommunications carriers in the USA. It spans billing operations, credit, collections strategy and revenue recovery, including Director of Billing and Collections, Director of Credit and Collections and Director of Revenue Recovery.",
+      "summary": "Billing and collections directors at US telecom carriers oversee billing operations, credit, collections strategy and revenue recovery.",
       "country": "USA",
       "industry": "Telecommunications Carriers",
       "department": "Billing and Collections",
@@ -2294,11 +2544,16 @@
       ],
       "persona_count": 500,
       "company_count": 500,
-      "role_count": 9
+      "role_count": 9,
+      "example_title_indices": [
+        0,
+        4,
+        7
+      ]
     },
     {
       "chunk_id": "3d2d272a-c11a-48bd-9cb4-513d3bbc91c0",
-      "summary": "This chunk covers heads of Workforce Planning at warehousing and fulfillment companies in the USA. It brings together labour planning, shift scheduling, workforce forecasting and peak staffing, with titles such as Head of Workforce Planning, Head of Shift Planning and Head of Peak Staffing.",
+      "summary": "Workforce planning heads at US warehousing and fulfillment firms oversee labour planning, shift scheduling, workforce forecasting and peak staffing.",
       "country": "USA",
       "industry": "Warehousing and Fulfillment",
       "department": "Workforce Planning",
@@ -2343,7 +2598,12 @@
       ],
       "persona_count": 500,
       "company_count": 150,
-      "role_count": 10
+      "role_count": 10,
+      "example_title_indices": [
+        8,
+        6,
+        5
+      ]
     }
   ]
 }

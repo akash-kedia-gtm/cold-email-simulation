@@ -61,6 +61,32 @@ class ChunkSelectionTests(unittest.TestCase):
         self.assertEqual(last["groups"][0]["source"], self.groups[-1])
         self.assertEqual(last["groups"][0]["lead_count"], self.groups[-1]["rows"])
 
+    def test_directory_titles_roundtrip_and_examples_survive_fallback(self):
+        _, full, chunks, _ = catalogue()
+        def check(directory):
+            for entry in directory["chunks"]:
+                row = dict(zip(directory["columns"], entry))
+                chunk = chunks[row["chunk_id"]]
+                examples = [row["title_prefix"] + part for part in row["example_titles"]]
+                self.assertEqual(examples, [chunk["job_titles"][i] for i in chunk["example_title_indices"]])
+                self.assertEqual(row["summary"], chunk["summary"])
+                self.assertEqual((row["company_count"], row["persona_count"]),
+                                 (chunk["company_count"], chunk["persona_count"]))
+                self.assertEqual(directory["company_size_band_sets"][row["size_band_set_index"]],
+                                 chunk["company_size_bands"])
+                if "additional_job_titles" in row:
+                    titles = examples + [row["title_prefix"] + p for p in row["additional_job_titles"]]
+                    self.assertCountEqual(titles, chunk["job_titles"])
+        check(full)
+        def ask(prompt, directory, groups, model, key, budget):
+            if "additional_job_titles" in directory["columns"]:
+                raise RequestTooLarge
+            check(directory)
+            return {"groups": [{"group_index": i, "lead_count": g["rows"], "matches": [],
+                    "note": "No fit."} for i, g in enumerate(groups)], "requested_chunk_ids": []}
+        with patch("backend.chunk_selection.ask_groq", side_effect=ask):
+            self.assertEqual(self.call()[0], 200)
+
     @patch("backend.chunk_selection.ask_groq")
     def test_provider_size_fallback_keeps_every_chunk(self, ask):
         def respond(prompt, directory, groups, model, key, budget):

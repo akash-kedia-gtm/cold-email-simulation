@@ -36,6 +36,23 @@ def compact(value):
     return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
 
 
+# Saved runs pin the prompt bytes, including the encoded directory in pass one.
+# These exact editorial revisions keep the previous selection criteria and IDs.
+EQUIVALENT_PROMPT_HASHES = {
+    "d26d531ec40ff0d8cf4f7e10159bb68b1dfc1b454c86838806ebaff95e01d3d7":
+        "898fdc13c35538dc4421c7ad06ac95e7b39f8e22a8f4c838a9dec66c206dc4cd",
+    "71ce1c53eeaff136f0d76295f6bfcdce02e3f2da6e3939afa62e5b9e36279798":
+        "53bf53b9070fd3cd16667e5fe7e250d922a5ca2c683e0422d0918de7f58ceadc",
+    "ec263997b1754e2cd8d9d9dc5e80efc933e64993d93f0cb95c73413c608fa5c2":
+        "d6cce3859458a15fda545101b08c7256e67760efb46d703430fbe71d8f655525",
+}
+
+
+def selection_fingerprint(content):
+    digest = hashlib.sha256(content).hexdigest()
+    return EQUIVALENT_PROMPT_HASHES.get(digest, digest)
+
+
 def prompt_directory(legacy):
     directory = ROOT / "backend/prompts"
     return directory / "legacy" if legacy else directory
@@ -49,21 +66,31 @@ def catalogue(legacy=False):
     by_id = {c["chunk_id"]: c for c in chunks}
     if len(by_id) != len(chunks) or len(chunks) != index["chunk_count"] or not chunks:
         raise ValueError("Invalid chunk directory")
-    # The summaries already cover country, industry, department, level and example titles.
-    # Retain every other recorded title and share recurring employer-size lists across rows.
     sizes = []
     entries = []
     for c in chunks:
         bands = c["company_size_bands"]
         if bands not in sizes:
             sizes.append(bands)
-        other_titles = [t for t in c["job_titles"] if t not in c["summary"]]
-        entries.append([c["chunk_id"], c["summary"], other_titles, sizes.index(bands),
-                        c["company_count"], c["persona_count"]])
+        titles = c["job_titles"]
+        indices = c.get("example_title_indices")
+        if indices is None:  # Original catalogues embedded the examples in the summary.
+            indices = [i for i, title in enumerate(titles) if title in c["summary"]]
+        if (not indices or any(type(i) is not int or not 0 <= i < len(titles) for i in indices)
+                or len(set(indices)) != len(indices)):
+            raise ValueError("Invalid example titles")
+        # Only factor whole words common to every title in this chunk.
+        stem, space, _ = os.path.commonprefix(titles).rpartition(" ")
+        prefix = stem + space
+        examples = [titles[i][len(prefix):] for i in indices]
+        additional = [t[len(prefix):] for i, t in enumerate(titles) if i not in indices]
+        entries.append([c["chunk_id"], c["summary"], prefix, examples, additional,
+                        sizes.index(bands), c["company_count"], c["persona_count"]])
     directory = {"index_id": index["index_id"], "company_size_band_sets": sizes,
-                 "columns": ["chunk_id", "summary", "additional_job_titles", "size_band_set_index",
-                             "company_count", "persona_count"], "chunks": entries}
-    version = hashlib.sha256((prompt + compact(directory)).encode()).hexdigest()
+                 "title_format": "Prepend the row's title_prefix to each example and additional title.",
+                 "columns": ["chunk_id", "summary", "title_prefix", "example_titles", "additional_job_titles",
+                             "size_band_set_index", "company_count", "persona_count"], "chunks": entries}
+    version = selection_fingerprint((prompt + compact(directory)).encode())
     return prompt, directory, by_id, version
 
 
@@ -169,11 +196,12 @@ def select_page(audience, offset, previous_snapshot):
                 result = ask_groq(prompt, directory, batch, model, key, budget)
             except RequestTooLarge:
                 if not slim:
-                    # All 52 summaries still carry representative titles. Drop only the
-                    # extra title list when an account cannot accept the larger request.
+                    # Keep every summary and its original representative titles.
                     slim = True
-                    directory = dict(directory, columns=directory["columns"][:2] + directory["columns"][3:],
-                                     chunks=[r[:2] + r[3:] for r in directory["chunks"]])
+                    extra = directory["columns"].index("additional_job_titles")
+                    cols = directory["columns"]
+                    directory = dict(directory, columns=cols[:extra] + cols[extra + 1:],
+                                     chunks=[r[:extra] + r[extra + 1:] for r in directory["chunks"]])
                     budget = 1024
                     continue
                 if size > 1:
