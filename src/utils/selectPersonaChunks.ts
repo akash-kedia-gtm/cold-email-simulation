@@ -1,0 +1,55 @@
+import {getGuestToken} from './createCampaign';
+
+export interface ChunkMatch {
+  chunk_id: string;
+  label: string;
+  fit: 'direct' | 'proxy';
+  reason: string;
+}
+
+export interface SelectedGroup {
+  group_index: number;
+  lead_count: number;
+  source: {company: string | null; role: string | null; seniority: string | null; location: string | null};
+  matches: ChunkMatch[];
+  note: string;
+}
+
+export interface ChunkSelection {
+  groups: SelectedGroup[];
+  requested_chunk_ids: string[];
+  total_groups: number;
+  total_rows: number;
+  snapshot: string;
+  index_id: string;
+  model: string;
+  next_offset: number | null;
+}
+
+export class SelectionError extends Error {
+  constructor(public status: number, message: string) { super(message); }
+}
+
+export async function nextSelectionPage(campaignId: string, previous: ChunkSelection | null, signal: AbortSignal): Promise<ChunkSelection> {
+  const offset = previous?.next_offset ?? 0;
+  const query = new URLSearchParams({offset: String(offset)});
+  if (previous) query.set('snapshot', previous.snapshot);
+  const response = await fetch('/api/campaigns/' + encodeURIComponent(campaignId) + '/chunk-selection?' + query, {
+    method: 'POST', headers: {Authorization: 'Bearer ' + await getGuestToken()}, signal, cache: 'no-store',
+  });
+  if (!response.headers.get('content-type')?.includes('application/json')) {
+    throw new SelectionError(response.status, 'Could not reach the campaign service. Please retry.');
+  }
+  const page = await response.json();
+  if (!response.ok) throw new SelectionError(response.status, page.error || 'Could not select persona chunks.');
+  if (!Array.isArray(page.groups) || !Array.isArray(page.requested_chunk_ids) ||
+      !Number.isSafeInteger(page.total_groups) || !Number.isSafeInteger(page.total_rows) || !page.snapshot ||
+      (previous && (page.snapshot !== previous.snapshot || offset !== previous.groups.length)) ||
+      page.groups.some((g: SelectedGroup, i: number) => !g.source || !Array.isArray(g.matches) || g.group_index !== offset + i) ||
+      (page.next_offset === null ? offset + page.groups.length !== page.total_groups :
+        page.next_offset !== offset + page.groups.length || !page.groups.length || page.next_offset >= page.total_groups)) {
+    throw new Error('The server returned an incomplete selection. Please retry.');
+  }
+  return {...page, groups: [...(previous?.groups ?? []), ...page.groups],
+    requested_chunk_ids: [...new Set<string>([...(previous?.requested_chunk_ids ?? []), ...page.requested_chunk_ids])]};
+}

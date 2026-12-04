@@ -6,12 +6,13 @@ import os
 import re
 from http import HTTPStatus
 from urllib.error import HTTPError, URLError
-from urllib.parse import urlencode
+from urllib.parse import parse_qs, urlencode
 from urllib.request import Request, urlopen
 from uuid import UUID
 from wsgiref.simple_server import make_server
 
 
+from .chunk_selection import select_page
 from .lead_import import ApiError, handle_leads, read_body
 
 
@@ -121,21 +122,28 @@ def application(environ, start_response):
     try:
         path = environ["PATH_INFO"]
         allowed = "POST"
-        match = re.fullmatch(r"/api/campaigns/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})/(leads|email-sequence|audience-groups)", path)
+        match = re.fullmatch(r"/api/campaigns/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})/(leads|email-sequence|audience-groups|chunk-selection)", path)
         if match and match[2] == "email-sequence":
             allowed = "PUT"
             if environ["REQUEST_METHOD"] != "PUT":
                 raise ApiError(405, "Use PUT to save an email draft.")
             status, result = save_email_draft(environ, match[1])
-        elif match and match[2] == "audience-groups":
-            allowed = "GET"
-            if environ["REQUEST_METHOD"] != "GET":
-                raise ApiError(405, "Use GET to group campaign leads.")
+        elif match and match[2] in ("audience-groups", "chunk-selection"):
+            selecting = match[2] == "chunk-selection"
+            allowed = "POST" if selecting else "GET"
+            if environ["REQUEST_METHOD"] != allowed:
+                raise ApiError(405, f"Use {allowed} for this action.")
             result = database_request("POST", {}, {
                 "p_campaign": match[1], "p_owner": guest_owner(environ),
             }, "rpc/group_campaign_audience")
-            if not isinstance(result, dict) or not isinstance(result.get("groups"), list):
+            if not isinstance(result, dict) or not isinstance(result.get("groups"), list) or type(result.get("total_rows")) is not int:
                 raise ApiError(503, "Could not load the audience groups. Please retry.")
+            if selecting:
+                query = parse_qs(environ.get("QUERY_STRING", ""))
+                offset = query.get("offset", ["0"])[0]
+                if not re.fullmatch(r"[0-9]{1,9}", offset):
+                    raise ApiError(400, "Invalid selection offset.")
+                result = select_page(result, int(offset), query.get("snapshot", [""])[0])
             status = 200
         elif match:
             allowed = "GET, POST, PATCH"

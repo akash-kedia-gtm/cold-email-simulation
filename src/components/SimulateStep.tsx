@@ -13,7 +13,7 @@ import {
 } from 'lucide-react';
 import type {SimulationResult} from '../types/campaign';
 
-import {getGuestToken} from '../utils/createCampaign';
+import {nextSelectionPage, SelectionError, type ChunkSelection} from '../utils/selectPersonaChunks';
 
 interface SimulateStepProps {
   campaignId: string | null;
@@ -44,6 +44,7 @@ export const SimulateStep: React.FC<SimulateStepProps> = ({
   const wordCount = suggestedBody.trim() ? suggestedBody.trim().split(/\s+/).length : 0;
 
   const request = useRef<AbortController | null>(null);
+  const [selection, setSelection] = useState<ChunkSelection | null>(null);
   const [running, setRunning] = useState(false);
   const [error, setError] = useState('');
 
@@ -60,20 +61,16 @@ export const SimulateStep: React.FC<SimulateStepProps> = ({
     setRunning(true);
     setError('');
     try {
-      const response = await fetch('/api/campaigns/' + encodeURIComponent(campaignId) + '/audience-groups', {
-        headers: {Authorization: 'Bearer ' + await getGuestToken()},
-        cache: 'no-store', signal: controller.signal,
-      });
-      if (!response.headers.get('content-type')?.includes('application/json')) {
-        throw new Error('Could not reach the campaign service. Please try again.');
-      }
-      const data = await response.json();
-      if (!response.ok) throw new Error(data?.error || 'Could not start the simulation. Please try again.');
-      if (!Array.isArray(data?.groups) || !Number.isSafeInteger(data.total_rows)) {
-        throw new Error('Could not confirm the request. Please try again.');
-      }
-      if (!data.total_rows) throw new Error('Upload leads to this campaign before running a simulation.');
+      let result = selection?.next_offset != null ? selection : null;
+      setSelection(result);
+      do {
+        result = await nextSelectionPage(campaignId, result, controller.signal);
+        if (controller.signal.aborted) return;
+        if (!result.total_rows) throw new Error('Upload leads to this campaign before running a simulation.');
+        setSelection(result);
+      } while (result.next_offset !== null);
     } catch (cause) {
+      if (cause instanceof SelectionError && cause.status === 409) setSelection(null);
       if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : 'Please try again.');
     } finally {
       request.current = null;
@@ -91,14 +88,51 @@ export const SimulateStep: React.FC<SimulateStepProps> = ({
               <path className="opacity-90" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z" fill="currentColor" />
             </svg>
           </div>
-          <h2 className="text-lg font-semibold text-slate-900 tracking-tight mb-2">Simulating your campaign...</h2>
-          <p className="text-sm text-slate-500 leading-relaxed">We are testing your email with synthetic buyers similar to your lead list. This might take a few minutes.</p>
+          <h2 className="text-lg font-semibold text-slate-900 tracking-tight mb-2">Finding matching persona chunks…</h2>
+          <p className="text-sm text-slate-500 leading-relaxed">{selection ? `${selection.groups.length} of ${selection.total_groups} lead groups reviewed.` : 'Comparing your lead groups with the persona directory.'}</p>
         </div>
       </main>
     );
   }
 
   const errorMessage = error && <p role="alert" className="mt-3 text-sm text-rose-700">{error}</p>;
+
+  if (selection) {
+    const partial = selection.next_offset !== null;
+    return (
+      <main className="flex-1 p-4 sm:p-8 bg-slate-50">
+        <section className="max-w-4xl mx-auto bg-white border border-slate-200 rounded-xl p-6 space-y-5">
+          <h2 className="text-xl font-semibold text-slate-900">Persona chunk selection</h2>
+          <p className="text-sm text-slate-600" role="status">
+            {selection.groups.length} of {selection.total_groups} lead groups reviewed · {selection.requested_chunk_ids.length} distinct {selection.requested_chunk_ids.length === 1 ? 'chunk' : 'chunks'} selected
+          </p>
+          {errorMessage}
+          <button type="button" onClick={simulate} className="rounded-lg bg-blue-600 px-4 py-2 text-white text-sm font-semibold">
+            {partial ? 'Resume selection' : 'Run again'}
+          </button>
+          <ul className="divide-y divide-slate-200">
+            {selection.groups.map(group => (
+              <li key={group.group_index} className="py-4">
+                <h3 className="font-semibold text-slate-900">
+                  {[group.source.company, group.source.role, group.source.seniority, group.source.location].filter(Boolean).join(' · ') || 'Unspecified lead group'}
+                </h3>
+                <p className="mt-1 text-xs text-slate-500">{group.lead_count} {group.lead_count === 1 ? 'uploaded lead' : 'uploaded leads'}</p>
+                {group.matches.length === 0 && <p className="mt-2 text-sm">No matching chunks</p>}
+                {group.matches.map(match => (
+                  <div key={match.chunk_id} className="mt-3 border-l-2 border-blue-200 pl-3">
+                    <p className="text-sm font-medium">{match.label} · {match.fit === 'direct' ? 'Direct match' : 'Proxy match'}</p>
+                    <p className="text-sm text-slate-600">{match.reason}</p>
+                    <code className="text-xs text-slate-500 break-all">{match.chunk_id}</code>
+                  </div>
+                ))}
+                {group.note && <p className="mt-2 text-sm text-slate-600">{group.note}</p>}
+              </li>
+            ))}
+          </ul>
+        </section>
+      </main>
+    );
+  }
 
   // Initial Empty Ready State
   if (!simulation) {
@@ -110,7 +144,7 @@ export const SimulateStep: React.FC<SimulateStepProps> = ({
           </div>
 
           <p className="text-base text-slate-600 leading-relaxed mb-8 max-w-md">
-            Try running a simulation with synthetic buyers similar to the lead list you have shared with us &amp; get feedback before launching your campaign.
+            Find the synthetic persona chunks that best match your uploaded leads.
           </p>
 
           <button

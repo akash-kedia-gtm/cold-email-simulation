@@ -1,0 +1,103 @@
+import io
+import json
+import os
+import unittest
+from unittest.mock import patch
+from uuid import uuid4
+
+from backend.app import application, guest_owner
+from backend.chunk_selection import catalogue, PAGE_SIZE, RequestTooLarge
+
+
+class ChunkSelectionTests(unittest.TestCase):
+    def setUp(self):
+        self.env = {"PATH_INFO": f"/api/campaigns/{uuid4()}/chunk-selection",
+                    "REQUEST_METHOD": "POST", "HTTP_AUTHORIZATION": "Bearer " + "ef" * 32}
+        self.groups = [{"company": "Acme", "role": "GTM", "seniority": "head",
+                        "location": "New York", "rows": i + 1} for i in range(PAGE_SIZE + 1)]
+        self.audience = {"groups": self.groups, "total_rows": sum(g["rows"] for g in self.groups)}
+        self.db = patch("backend.app.database_request", return_value=self.audience).start()
+        self.http = patch("backend.chunk_selection.urlopen", side_effect=self.groq).start()
+        patch.dict(os.environ, {"GROQ_API_KEY": "fixture", "GROQ_MODEL": "openai/gpt-oss-20b"}).start()
+        self.addCleanup(patch.stopall)
+        self.chosen = next(c["chunk_id"] for c in catalogue()[2].values()
+                           if c["department"] == "GTM" and c["country"] == "USA")
+
+    def call(self, query=""):
+        self.env["QUERY_STRING"] = query
+        statuses = []
+        body = application(self.env, lambda status, headers: statuses.append(int(status[:3])))
+        return statuses[0], json.loads(body[0])
+
+    def groq(self, request, timeout):
+        body = json.loads(request.data)
+        self.assertEqual(request.full_url, "https://api.groq.com/openai/v1/chat/completions")
+        self.assertEqual(request.get_header("Authorization"), "Bearer fixture")
+        self.assertTrue(body["response_format"]["json_schema"]["strict"])
+        system, user = body["messages"]
+        self.assertIn('public."uploaded-leads"', system["content"])
+        self.assertNotIn("Acme", system["content"])
+        data = json.loads(user["content"])
+        self.assertEqual(len(data["chunk_index"]["chunks"]), len(catalogue()[2]))
+        rows = [{"group_index": i, "lead_count": g["rows"], "matches": [
+            {"chunk_id": self.chosen, "fit": "direct", "reason": "Comparable scope."}], "note": ""}
+            for i, g in enumerate(data["groups"])]
+        result = {"groups": rows, "requested_chunk_ids": [self.chosen]}
+        return io.BytesIO(json.dumps({"choices": [{"finish_reason": "stop",
+            "message": {"content": json.dumps(result)}}]}).encode())
+
+    def test_pages_preserve_source_counts_and_global_group_positions(self):
+        status, first = self.call()
+        self.assertEqual(status, 200)
+        self.db.assert_called_once_with("POST", {}, {"p_campaign": self.env["PATH_INFO"].split("/")[3],
+            "p_owner": guest_owner(self.env)}, "rpc/group_campaign_audience")
+        self.assertEqual(first["requested_chunk_ids"], [self.chosen])
+        self.assertEqual(first["next_offset"], PAGE_SIZE)
+        status, last = self.call(f"offset={PAGE_SIZE}&snapshot={first['snapshot']}")
+        self.assertEqual(status, 200)
+        self.assertIsNone(last["next_offset"])
+        self.assertEqual(last["groups"][0]["group_index"], PAGE_SIZE)
+        self.assertEqual(last["groups"][0]["source"], self.groups[-1])
+        self.assertEqual(last["groups"][0]["lead_count"], self.groups[-1]["rows"])
+
+    @patch("backend.chunk_selection.ask_groq")
+    def test_provider_size_fallback_keeps_every_chunk(self, ask):
+        def respond(prompt, directory, groups, model, key, budget):
+            if "additional_job_titles" in directory["columns"]:
+                raise RequestTooLarge
+            self.assertEqual(set(catalogue()[2]), {r[0] for r in directory["chunks"]})
+            self.assertTrue(all(r[1] for r in directory["chunks"]))
+            return {"groups": [{"group_index": i, "lead_count": g["rows"],
+                    "matches": [], "note": "No comparable work."}
+                    for i, g in enumerate(groups)], "requested_chunk_ids": []}
+        ask.side_effect = respond
+        self.assertEqual(self.call()[0], 200)
+        self.assertEqual(ask.call_count, 2)
+        self.assertIn("additional_job_titles", catalogue()[1]["columns"])
+
+    def test_rejects_unlisted_chunk_and_validates_empty_matches(self):
+        self.chosen = str(uuid4())
+        self.assertEqual(self.call()[0], 502)
+        self.groups[:] = self.groups[:1]
+        self.audience["total_rows"] = 1
+        def reply():
+            result = {"groups": [{"group_index": 0, "lead_count": 1, "matches": [],
+                                  "note": "Insufficient information."}], "requested_chunk_ids": []}
+            return io.BytesIO(json.dumps({"choices": [{"finish_reason": "stop",
+                "message": {"content": json.dumps(result)}}]}).encode())
+        self.http.side_effect = lambda *a, **kw: reply()
+        status, data = self.call()
+        self.assertEqual((status, data["requested_chunk_ids"]), (200, []))
+
+    def test_stale_snapshot_empty_input_missing_key_and_auth(self):
+        self.assertEqual(self.call("offset=1&snapshot=stale")[0], 409)
+        with patch.dict(os.environ, {"GROQ_API_KEY": ""}):
+            self.assertEqual(self.call()[0], 503)
+            self.db.return_value = {"groups": [], "total_rows": 0}
+            status, result = self.call()
+            self.assertEqual((status, result["groups"]), (200, []))
+        del self.env["HTTP_AUTHORIZATION"]
+        self.db.reset_mock()
+        self.assertEqual(self.call()[0], 401)
+        self.db.assert_not_called()
+        self.http.assert_not_called()
