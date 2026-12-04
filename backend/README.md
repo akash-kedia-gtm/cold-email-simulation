@@ -20,7 +20,9 @@ Uploads append. Headers match exactly, including case. Blank, repeated, overlong
 
 ## Audience grouping
 
-`GET /api/campaigns/{campaign_id}/audience-groups` returns the result of grouping the campaign's uploaded leads by industry, department, seniority and contact country. Supabase verifies the guest owns the campaign. Each row contains the four values and a lead count. Missing values appear as null. A lead with multiple departments in one cell contributes once, with the full cell value.
+Supabase saves one row in `public."grouped-sql"` per campaign and combination of industry, department, seniority and contact country. `lead_count` counts matching leads across all CSVs in the campaign. Uploads, edits to CSV values and lead deletions refresh the groups in the same transaction. `group_number` is the group's current position and can change after an edit.
+
+`GET /api/campaigns/{campaign_id}/audience-groups` verifies the guest owns the campaign and returns the saved groups. The API exposes each group's count as `rows`. Missing values appear as null. A lead with multiple departments in one cell contributes once, with the full cell value.
 
 Header matching ignores case, spaces and punctuation. For example, Sector, Company Industry and Vertical identify industry. Departments, Dept, Job Function and Team identify department. Job Level, Management Level and Seniority Level identify seniority. Person Country, Country/Region and Country of Residence identify contact country. A preferred column takes precedence when populated; otherwise the function tries the next recognized alias for that lead. City and company headquarters country describe different information and are excluded from the country aliases. See the latest audience grouping migration for the complete alias lists.
 
