@@ -34,8 +34,22 @@ class CandidatesTests(unittest.TestCase):
         patch("backend.persona_candidates.BUDGET", self.budget).start()
         patch.dict(os.environ, {"GROQ_API_KEY": "fixture", "GROQ_MODEL": "openai/gpt-oss-20b"}).start()
         self.db = patch("backend.app.database_request", return_value=sample()).start()
+        self.run = None
+        self.db.side_effect = self.database
         self.send = patch("backend.persona_candidates.urlopen").start()
         patch("backend.app.wake_embeddings").start()
+
+    def database(self, method, params, args, path):
+        if path == "rpc/campaign_persona_candidates":
+            return self.db.return_value
+        if path == "rpc/read_simulation_run":
+            return self.run
+        if path == "rpc/save_simulation_group":
+            return {"simulation_id": args["p_simulation"], "campaign_id": args["p_campaign"],
+                    "shortlist_hash": args["p_shortlist_hash"], "group_number": args["p_group"],
+                    "selected_persona_ids": args["p_ids"], "candidate_count": args["p_candidate_count"],
+                    "model": args["p_model"], "request_id": args["p_request_id"]}
+        raise AssertionError(path)
 
     def call(self, method="POST", query=QUERY, auth=True):
         self.env = {"PATH_INFO": f"/api/campaigns/{CAMPAIGN}/persona-candidates",
@@ -54,6 +68,8 @@ class CandidatesTests(unittest.TestCase):
 
     def test_preview_and_auth(self):
         status, _, data = self.call("GET", "")
+        self.assertEqual(UUID(data.pop("simulation_id")).version, 4)
+        self.assertEqual(data.pop("group_results"), {})
         self.assertEqual((status, data), (200, self.db.return_value))
         self.db.assert_called_once_with("POST", {}, {"p_campaign": CAMPAIGN, "p_owner": guest_owner(self.env),
                                        "p_expected_hash": None}, "rpc/campaign_persona_candidates")
@@ -76,7 +92,11 @@ class CandidatesTests(unittest.TestCase):
         self.provider(refs[::-1])
         status, _, result = self.call()
         self.assertEqual(status, 200)
-        self.assertEqual(self.db.call_args.args[2]["p_expected_hash"], INPUT_HASH)
+        self.assertEqual(self.db.call_args_list[-2].args[2]["p_expected_hash"], INPUT_HASH)
+        self.assertEqual(self.db.call_args.args[-1], "rpc/save_simulation_group")
+        self.assertEqual(self.db.call_args.args[2]["p_ids"], result["selected_persona_ids"])
+        self.assertEqual(result["campaign_id"], CAMPAIGN)
+        self.assertEqual(self.db.call_args.args[2]["p_simulation"], result["simulation_id"])
         self.assertEqual(result["selected_persona_ids"], [candidates[i-1]["persona_id"] for i in refs])
         self.assertEqual((result["group_number"], result["candidate_count"]), (10, 100))
         request = self.send.call_args.args[0]
@@ -116,6 +136,36 @@ class CandidatesTests(unittest.TestCase):
         profiles = candidate_message(payload["matched_groups"][0], payload["candidates"])["profiles"]
         self.assertEqual(len(profiles), 3)
         self.assertEqual(profiles[0]["refs"], [1])
+
+    def test_saved_group_retry_restores_receipt_without_calling_groq(self):
+        run_id = "52de85cb-84e6-49a5-ad14-f164668f875a"
+        self.provider([])
+        status, _, original = self.call(query=QUERY+"&simulation_id="+run_id)
+        self.assertEqual((status, original["simulation_id"]), (200, run_id))
+        self.run = {"shortlist_hash": INPUT_HASH, "group_results": {"10": original}}
+        self.send.reset_mock()
+        self.db.reset_mock()
+        self.assertEqual(self.call(query=QUERY+"&simulation_id="+run_id)[2], original)
+        self.assertEqual(self.db.call_count, 1)
+        self.send.assert_not_called()
+        preview = self.call("GET", "simulation_id="+run_id)[2]
+        self.assertEqual(preview["group_results"], {"10": original})
+        self.assertEqual(preview["simulation_id"], run_id)
+        self.assertEqual(self.call(query=QUERY.replace(INPUT_HASH, "f"*64)+"&simulation_id="+run_id)[0], 409)
+        self.run["shortlist_hash"] = "c"*64
+        self.assertNotEqual(self.call("GET", "simulation_id="+run_id)[2]["simulation_id"], run_id)
+        self.assertEqual(self.call(query=QUERY+"&simulation_id=oops")[0], 400)
+
+    def test_db_failure_does_not_report_selected_personas(self):
+        self.provider([])
+        def fail_write(method, params, args, path):
+            if path == "rpc/save_simulation_group":
+                raise ApiError(503, "Save unavailable")
+            return self.database(method, params, args, path)
+        self.db.side_effect = fail_write
+        status, _, data = self.call()
+        self.assertEqual(status, 503)
+        self.assertNotIn("selected_persona_ids", data)
 
     def test_quota_and_size_failures(self):
         self.send.side_effect = HTTPError("https://api.groq.com", 429, "", {"Retry-After": "18"}, None)

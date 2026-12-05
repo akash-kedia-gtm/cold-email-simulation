@@ -5,6 +5,7 @@ import re
 from urllib.error import HTTPError, URLError
 from urllib.parse import parse_qs
 from urllib.request import Request, urlopen
+from uuid import UUID, uuid4, uuid5
 
 from .groq_budget import COMPLETION_TOKENS, GPT_OSS, MinuteBudget, request_tokens
 from .group_embeddings import FIELDS
@@ -117,13 +118,43 @@ def handle_candidates(environ, campaign_id, owner, rpc):
         numbers = query.get("group_number", [])
         if len(numbers) != 1 or not re.fullmatch("[1-9][0-9]{0,9}", numbers[0]):
             raise ApiError(400, "Choose a lead group from the campaign preview.")
+    session_ids = query.get("simulation_id", [])
+    if session_ids and (len(session_ids) != 1 or not re.fullmatch(
+            "[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}", session_ids[0])):
+        raise ApiError(400, "Invalid simulation ID.")
+    simulation_id = session_ids[0] if session_ids else None
+    if sending and not simulation_id:
+        # Clients predating run IDs can safely retry their original campaign snapshot.
+        simulation_id = str(uuid5(UUID(campaign_id), hashes[0]))
+    scope = {"p_campaign": campaign_id, "p_owner": owner, "p_simulation": simulation_id}
+    saved = rpc("read_simulation_run", scope) if simulation_id else None
+    if sending and saved:
+        if saved["shortlist_hash"] != hashes[0]:
+            raise ApiError(409, "This simulation belongs to a different shortlist. Refresh the preview.")
+        previous = saved["group_results"].get(numbers[0])
+        if previous is not None:
+            return 200, previous
+
     shortlist = rpc("campaign_persona_candidates", {"p_campaign": campaign_id, "p_owner": owner,
                     "p_expected_hash": hashes[0] if hashes else None})
     if not sending:
-        return 200, shortlist
+        if saved and saved["shortlist_hash"] != shortlist["shortlist_hash"]:
+            simulation_id, saved = None, None
+        return 200, {**shortlist, "simulation_id": simulation_id or str(uuid4()),
+                     "group_results": saved["group_results"] if saved else {}}
     group = next((g for g in shortlist["matched_groups"] if g["group_number"] == int(numbers[0])), None)
     if group is None:
         raise ApiError(422, "This group did not contribute a persona to the current shortlist.")
     if not shortlist["candidates"]:
         raise ApiError(422, "No compatible, ready persona embeddings are available for this campaign.")
-    return 200, {**send_to_groq(group, shortlist["candidates"]), "shortlist_hash": shortlist["shortlist_hash"]}
+    decision = send_to_groq(group, shortlist["candidates"])
+    receipt = rpc("save_simulation_group", {**scope, "p_shortlist_hash": hashes[0],
+                  "p_group": group["group_number"], "p_ids": decision["selected_persona_ids"],
+                  "p_candidate_count": decision["candidate_count"], "p_model": decision["model"],
+                  "p_request_id": decision["request_id"]})
+    # Another request may already have committed the group. Return the database's winning decision.
+    if (not isinstance(receipt, dict) or receipt.get("campaign_id") != campaign_id
+            or receipt.get("simulation_id") != simulation_id or receipt.get("shortlist_hash") != hashes[0]
+            or receipt.get("group_number") != group["group_number"] or not isinstance(receipt.get("selected_persona_ids"), list)):
+        raise ApiError(503, "Could not confirm the saved simulation. Retry this group.")
+    return 200, receipt

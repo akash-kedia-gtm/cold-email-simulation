@@ -5,7 +5,8 @@ import {waitForQuota} from '../utils/selectIndividualPersonas';
 
 type Group = {group_number: number; industry: string | null; department: string | null; seniority: string | null; country: string | null};
 type Candidate = {persona_id: string; similarity: number; best_group_number: number; description: string};
-type Preview = {group_count: number; skipped_group_count: number; matched_groups: Group[]; shortlist_hash: string; candidates: Candidate[]};
+type SavedGroup = {group_number: number; simulation_id: string; selected_persona_ids: string[]};
+type Preview = {simulation_id: string; group_results: Record<string, SavedGroup>; group_count: number; skipped_group_count: number; matched_groups: Group[]; shortlist_hash: string; candidates: Candidate[]};
 type Decisions = Record<number, string[]>;
 
 async function campaignRequest(path: string, method: 'GET' | 'POST', signal: AbortSignal) {
@@ -25,13 +26,15 @@ function validIds(ids: unknown, preview: Preview): ids is string[] {
   return Array.isArray(ids) && new Set(ids).size === ids.length && ids.every(id => known.has(id));
 }
 
-function savedDecisions(key: string, preview: Preview): Decisions {
-  try {
-    const saved = JSON.parse(sessionStorage.getItem(key) ?? 'null');
-    if (saved?.hash !== preview.shortlist_hash) return {};
-    return Object.fromEntries(Object.entries(saved.decisions).filter(([n, ids]) =>
-      preview.matched_groups.some(g => String(g.group_number) === n) && validIds(ids, preview))) as Decisions;
-  } catch { return {}; }
+function restoredDecisions(preview: Preview): Decisions {
+  const decisions: Decisions = {};
+  for (const result of Object.values(preview.group_results)) {
+    if (result.simulation_id !== preview.simulation_id ||
+        !preview.matched_groups.some(g => g.group_number === result.group_number) ||
+        !validIds(result.selected_persona_ids, preview)) throw new Error('Could not verify the saved simulation.');
+    decisions[result.group_number] = result.selected_persona_ids;
+  }
+  return decisions;
 }
 
 type Props = {campaignId: string; actionRef: RefObject<HTMLButtonElement | null>};
@@ -44,14 +47,14 @@ export function PersonaCandidates({campaignId, actionRef}: Props) {
   const [status, setStatus] = useState('');
   const active = useRef<AbortController | null>(null);
   const path = '/api/campaigns/' + encodeURIComponent(campaignId) + '/persona-candidates';
-  const storageKey = 'groq-group-selections-v1:' + campaignId;
+  const storageKey = 'groq-simulation-id-v1:' + campaignId;
   const groups = preview?.matched_groups ?? [];
   const labels = new Map(groups.map(g => [g.group_number, leadGroupLabel(g)]));
   const remaining = groups.filter(g => decisions[g.group_number] === undefined);
   const busy = Boolean(status);
   useEffect(() => () => active.current?.abort(), [campaignId]);
 
-  async function request(targets?: Group[]) {
+  async function request(targets?: Group[], fresh = false) {
     if (active.current) return;
     const controller = new AbortController();
     active.current = controller;
@@ -60,30 +63,33 @@ export function PersonaCandidates({campaignId, actionRef}: Props) {
     setStatus('Loading the campaign shortlist…');
     try {
       if (!targets) {
-        const next: Preview = await campaignRequest(path, 'GET', signal);
+        let existing = preview?.simulation_id;
+        try { existing ??= sessionStorage.getItem(storageKey) ?? undefined; } catch { /* Storage is optional. */ }
+        const url = !fresh && existing ? path + '?' + new URLSearchParams({simulation_id: existing}) : path;
+        const next: Preview = await campaignRequest(url, 'GET', signal);
         if (signal.aborted) return;
+        const restored = restoredDecisions(next);
+        try { sessionStorage.setItem(storageKey, next.simulation_id); } catch { /* The server keeps the results. */ }
         setPreview(next);
         setNumber(next.matched_groups[0]?.group_number ?? 0);
-        setDecisions(savedDecisions(storageKey, next));
+        setDecisions(restored);
         return;
       }
       if (!preview) return;
       const completed = {...decisions};
       for (const group of targets) {
         const n = group.group_number;
-        const query = new URLSearchParams({shortlist_hash: preview.shortlist_hash, group_number: String(n)});
+        const query = new URLSearchParams({shortlist_hash: preview.shortlist_hash, group_number: String(n), simulation_id: preview.simulation_id});
         while (!signal.aborted) {
           setStatus('Reviewing group ' + n + ' with Groq…');
           try {
             const result = await campaignRequest(path + '?' + query, 'POST', signal);
             if (signal.aborted) return;
-            if (result.group_number !== n || result.shortlist_hash !== preview.shortlist_hash ||
+            if (result.campaign_id !== campaignId || result.simulation_id !== preview.simulation_id ||
+                result.group_number !== n || result.shortlist_hash !== preview.shortlist_hash ||
                 !validIds(result.selected_persona_ids, preview)) throw new Error('Could not verify the returned selection.');
             completed[n] = result.selected_persona_ids;
             setDecisions({...completed});
-            try {
-              sessionStorage.setItem(storageKey, JSON.stringify({hash: preview.shortlist_hash, decisions: completed}));
-            } catch { /* Decisions are still available in this open view. */ }
             break;
           } catch (cause) {
             if (signal.aborted) return;
@@ -124,10 +130,13 @@ export function PersonaCandidates({campaignId, actionRef}: Props) {
           disabled={busy} onClick={() => request([selected])}>Select personas for group {number}</button>}
         {groups.length > 1 && remaining.length > 0 && <button type="button" disabled={busy}
           className="rounded-lg border px-3 py-2 text-sm" onClick={() => request(remaining)}>Review remaining groups ({remaining.length})</button>}
+        {Object.keys(decisions).length > 0 && <button type="button" disabled={busy}
+          className="rounded-lg border px-3 py-2 text-sm" onClick={() => request(undefined, true)}>Start new simulation</button>}
         {busy && <button type="button" className="rounded-lg border px-3 py-2 text-sm" onClick={pause}>Pause</button>}
       </div>
       {busy && <p role="status" className="mt-2 text-sm">{status}</p>}
       {error && <p role="alert" className="mt-2 text-sm text-rose-700">{error}</p>}
+      {preview && Object.keys(decisions).length > 0 && <p className="mt-3 text-sm">Saved simulation <code>{preview.simulation_id}</code></p>}
       {groups.length > 1 && Object.keys(decisions).length > 0 && <p className="mt-3 text-sm">{Object.keys(decisions).length} of {groups.length} contributing groups reviewed</p>}
       {selected && decisions[number] && <div className="mt-3 text-sm" role="status">
         {decisions[number].length === 0 ? <p>Groq found no suitable personas for group {number}.</p> :
