@@ -157,7 +157,7 @@ def process_interview(job, rpc, exchange=edsl_exchange, provider=groq_completion
             if dispatched:
                 raise ValueError("Interview already dispatched.")
             BUDGET.reserve(request_tokens(model, [m["content"] for m in messages]))
-            if not rpc("dispatch_pilot_interview", {**claim, "p_model": model, "p_subject": task["subject"],
+            if not rpc("dispatch_labelled_pilot_interview", {**claim, "p_model": model, "p_subject": task["subject"],
                                                     "p_body": task["body"]}):
                 raise ValueError("Interview claim expired.")
             dispatched = True
@@ -170,11 +170,13 @@ def process_interview(job, rpc, exchange=edsl_exchange, provider=groq_completion
             raise ValueError("Invalid interview result.")
         answer = answer.strip()
         if answer == "NO_REPLY":
-            status, reply = "no_reply", None
-        elif "NO_REPLY" in answer:
-            raise ValueError("Ambiguous no-reply result.")
+            status, reply, intent = "no_reply", None, None
         else:
-            status, reply = "replied", answer
+            label, _, reply = answer.partition("\n")
+            reply = reply.strip()
+            if label.strip() not in ("POSITIVE", "NEGATIVE") or not reply or reply == "NO_REPLY":
+                raise ValueError("The interview did not provide a labelled email reply.")
+            status, intent = "replied", label.strip().lower()
     except QuotaWait as exc:
         if not dispatched:
             return finish("queued", p_error="quota", p_delay=exc.retry_after)
@@ -187,6 +189,9 @@ def process_interview(job, rpc, exchange=edsl_exchange, provider=groq_completion
     # Reconfirm only the database write if it times out. Never repeat inference.
     for attempt in range(3):
         try:
+            if status == "replied":
+                return rpc("save_pilot_reply", {**claim, "p_reply": reply, "p_reply_intent": intent,
+                                                "p_request_id": request_id})
             return finish(status, p_reply=reply, p_request_id=request_id)
         except ApiError:
             if attempt == 2:

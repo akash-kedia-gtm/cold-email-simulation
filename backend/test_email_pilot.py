@@ -44,9 +44,31 @@ class PilotTests(unittest.TestCase):
         self.assertNotIn("generation_metadata",task["traits"])
         self.run_job()
         self.provider.assert_called_once()
-        self.assertEqual(self.rpc.call_args_list[0].args[0],"dispatch_pilot_interview")
+        self.assertEqual(self.rpc.call_args_list[0].args[0],"dispatch_labelled_pilot_interview")
         args=self.rpc.call_args.args[1]
         self.assertEqual((args["p_status"],args["p_reply"],args["p_request_id"]),("no_reply",None,"fixture"))
+
+    def test_labels_and_raw_reply_saved_together(self):
+        for label in ("POSITIVE", "NEGATIVE"):
+            with self.subTest(label=label):
+                reply = "Hi Sam,\n\nThanks for reaching out."
+                self.provider.return_value["choices"][0]["message"]["content"] = label + "\r\n" + reply
+                self.provider.reset_mock()
+                self.run_job()
+                self.provider.assert_called_once()
+                finish = self.rpc.call_args.args[1]
+                self.assertEqual(self.rpc.call_args.args[0], "save_pilot_reply")
+                self.assertEqual((finish["p_reply_intent"], finish["p_reply"]), (label.lower(), reply))
+                self.assertEqual(self.rpc.call_args_list[-2].args[0], "dispatch_labelled_pilot_interview")
+
+    def test_malformed_answers_are_failed_without_another_call(self):
+        for answer in ("POSITIVE", "NEGATIVE\nNO_REPLY", "unknown label\nThanks."):
+            with self.subTest(answer=answer):
+                self.provider.reset_mock()
+                self.provider.return_value["choices"][0]["message"]["content"] = answer
+                self.run_job()
+                self.provider.assert_called_once()
+                self.assertEqual(self.rpc.call_args.args[1]["p_status"], "failed")
 
     def test_preflight_wait_and_missing_attribute_do_not_call_provider(self):
         self.budget.reserve.side_effect=QuotaWait(9)
@@ -102,12 +124,13 @@ class PilotTests(unittest.TestCase):
         db.side_effect=[{'state':'ready'},{'stage':'simulating','state':'running','completed':2,'total':5}]
         env.update(REQUEST_METHOD='GET', PATH_INFO='/api/campaigns/'+campaign+'/preparation')
         self.assertEqual(json.loads(application(env,start)[0])['total'],5)
+        self.assertEqual(db.call_args.args[-1], 'rpc/email_pilot_report')
 
     @unittest.skipUnless(os.environ.get("RUN_EDSL_TESTS"),"requires isolated EDSL runtime")
     def test_five_real_edsl_agents_one_transport_call_each(self):
         python=Path(os.environ["TEST_EDSL_PYTHON"])
         for i in range(5):
-            reply="NO_REPLY" if i%2==0 else "Thanks.\n\nWhat does implementation involve?"
+            reply="NO_REPLY" if i%2==0 else ("POSITIVE\nThanks.\n\nWhat does implementation involve?" if i==1 else "NEGATIVE\nPlease remove me.")
             self.provider.return_value["choices"][0]["message"]["content"]=reply
             task=interview_input(self.job,"openai/gpt-oss-20b")
             task["traits"]["current_title"]="Role "+str(i)
@@ -115,4 +138,5 @@ class PilotTests(unittest.TestCase):
             self.assertEqual(result,reply)
             self.assertIn("Role "+str(i),self.provider.call_args.args[0][0]["content"])
             self.assertIn("Hello Sam",self.provider.call_args.args[0][1]["content"])
+            self.assertIn("NEGATIVE",self.provider.call_args.args[0][1]["content"])
         self.assertEqual(self.provider.call_count,5)

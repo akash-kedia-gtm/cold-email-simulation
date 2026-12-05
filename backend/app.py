@@ -183,7 +183,7 @@ def application(environ, start_response):
                 "rpc/campaign_preparation_status")
             if result.get("state") == "ready":
                 result = database_request("POST", {}, {"p_campaign": match[1], "p_owner": guest_owner(environ)},
-                                          "rpc/email_pilot_progress")
+                                          "rpc/email_pilot_report")
         elif match and match[2] == "email-sequence":
             allowed = "PUT"
             if environ["REQUEST_METHOD"] != "PUT":

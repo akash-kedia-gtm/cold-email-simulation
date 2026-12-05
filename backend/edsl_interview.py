@@ -13,8 +13,11 @@ def interview(task, complete):
     question = QuestionFreeText(question_name="reaction", question_text=(
         "You received this unsolicited email at work. Use your own priorities and communication habits. "
         "The email is the message you received. Decide what you would actually do. "
-        "If you would leave it unanswered, return exactly NO_REPLY. Otherwise return only the email "
-        "you would actually send, in your own voice, without explaining your decision.\n\n"
+        "If you would leave it unanswered, return exactly NO_REPLY. If you would reply, write POSITIVE "
+        "or NEGATIVE alone on the first line and your actual email on the following lines. Use POSITIVE "
+        "when you are open to continuing the conversation, including asking a substantive question. "
+        "Use NEGATIVE when you decline or close the conversation, even politely. Write the email in "
+        "your own voice. Leave the label and any explanation out of the email itself.\n\n"
         "Subject: {{ scenario.subject }}\n\n{{ scenario.body }}"
     ))
     # Keep EDSL's Groq response parser. Route the transport through the parent so all

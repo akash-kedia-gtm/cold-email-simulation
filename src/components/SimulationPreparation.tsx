@@ -2,6 +2,8 @@ import {useEffect, useState} from 'react';
 import {Check, Circle, CircleAlert, Clock3, Loader2} from 'lucide-react';
 import {getGuestToken} from '../utils/createCampaign';
 
+import {SimulationResults, type PersonaResponse} from './SimulationResults';
+
 const stages = [
   ['persona_embeddings', 'Checking persona embeddings'],
   ['grouping', 'Grouping uploaded lead rows'],
@@ -14,7 +16,7 @@ const stages = [
 
 type Stage = typeof stages[number][0];
 type State = 'queued' | 'running' | 'waiting' | 'ready' | 'no_matches' | 'no_leads' | 'failed';
-type Progress = {stage: Stage; state: State; notice: string | null; completed?: number; total?: number};
+type Progress = {stage: Stage; state: State; notice: string | null; completed?: number; total?: number; responses?: PersonaResponse[]};
 const empty: Progress = {stage: 'grouping', state: 'no_leads', notice: null};
 
 function summary(progress: Progress | null) {
@@ -94,6 +96,10 @@ export function SimulationPreparation({campaignId}: {campaignId: string | null})
     void poll();
     return () => { controller.abort(); clearTimeout(timer); };
   }, [campaignId]);
+
+  if (progress?.stage === 'simulating' && (progress.state === 'ready' || progress.state === 'failed') && progress.responses) {
+    return <SimulationResults responses={progress.responses} />;
+  }
 
   return (
     <main className="flex-1 bg-slate-50 px-4 py-8 sm:py-12">
