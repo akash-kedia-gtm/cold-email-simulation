@@ -135,6 +135,7 @@ def save_email_draft(environ, campaign_id):
 
 
 def application(environ, start_response):
+    retry_after = None
     try:
         # WSGI servers may fork after importing this module. Start inside the serving process.
         if _worker is None:
@@ -190,10 +191,13 @@ def application(environ, start_response):
         else:
             raise ApiError(404, "Unknown route.")
     except ApiError as exc:
+        retry_after = getattr(exc, "retry_after", None)
         status, result = exc.status, {"error": str(exc)}
     data = json.dumps(result).encode()
     headers = [("Content-Type", "application/json"), ("Cache-Control", "no-store"),
                ("Content-Length", str(len(data)))]
+    if retry_after is not None:
+        headers.append(("Retry-After", str(retry_after)))
     if status == 405:
         headers.append(("Allow", allowed))
     start_response(f"{status} {HTTPStatus(status).phrase}", headers)

@@ -16,6 +16,7 @@ import {persistNewCampaign} from './utils/createCampaign';
 export default function App() {
   const [campaigns, setCampaigns] = useState<Campaign[]>(() => loadCampaigns());
   const [activeCampaignId, setActiveCampaignId] = useState<string | null>(null);
+  const candidateAction = useRef<HTMLButtonElement>(null);
   const [activeTab, setActiveTab] = useState<CampaignTab>('leads');
   const [defaultDailyLimit, setDefaultDailyLimit] = useState<number>(50);
   const [launchModalOpen, setLaunchModalOpen] = useState(false);
@@ -202,11 +203,12 @@ export default function App() {
       )}
 
       {activeTab === 'simulate' && activeCampaign.userId && !activeCampaign.id.startsWith('camp_') && (
-        <PersonaCandidates key={activeCampaign.id} campaignId={activeCampaign.id} />
+        <PersonaCandidates actionRef={candidateAction} key={activeCampaign.id} campaignId={activeCampaign.id} />
       )}
 
       {activeTab === 'simulate' && (
         <SimulateStep key={activeCampaign.id}
+          candidateAction={candidateAction}
           campaignId={activeCampaign.userId && !activeCampaign.id.startsWith('camp_') ? activeCampaign.id : null}
           simulation={activeCampaign.simulation}
           onApplyCopyToEmail={(subject, body) => {

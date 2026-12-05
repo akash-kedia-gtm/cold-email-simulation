@@ -27,6 +27,8 @@ begin
   reply:=public.campaign_persona_candidates(t.campaign,t.owner_id);
   hits:=reply->'candidates';
   if jsonb_array_length(hits)<>100 or (select count(distinct v->>'persona_id') from jsonb_array_elements(hits) v)<>100
+    or reply ? 'groups' or exists(select from jsonb_array_elements(reply->'matched_groups') g where g->>'group_number'='3')
+    or exists(select from jsonb_array_elements(hits) v where not (v ?& array['current_title','industry','department','seniority','country','description']))
     or (reply->>'group_count')::int<>3 or jsonb_array_length(reply->'matched_groups')<>2
     or (select count(*) from jsonb_array_elements(hits) v where v->>'best_group_number'='1')<>1
     or (select count(*) from jsonb_array_elements(hits) v where v->>'best_group_number'='2')<>99

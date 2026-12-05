@@ -18,12 +18,14 @@ import {leadGroupLabel, SelectionError} from '../utils/selectPersonaChunks';
 
 interface SimulateStepProps {
   campaignId: string | null;
+  candidateAction: React.RefObject<HTMLButtonElement | null>;
   simulation: SimulationResult | null;
   onApplyCopyToEmail: (subject: string, body: string) => void;
 }
 
 export const SimulateStep: React.FC<SimulateStepProps> = ({
   campaignId,
+  candidateAction,
   simulation,
   onApplyCopyToEmail,
 }) => {
@@ -55,7 +57,7 @@ export const SimulateStep: React.FC<SimulateStepProps> = ({
   useEffect(() => {
     const runId = localStorage.getItem(storageKey);
     const controller = new AbortController();
-    if (campaignId && runId) {
+    if (campaignId && runId && !candidateAction.current) {
       request.current = controller;
       setRunning(true);
       advanceSelection(campaignId, runId, -1, controller.signal)
@@ -66,9 +68,15 @@ export const SimulateStep: React.FC<SimulateStepProps> = ({
         });
     }
     return () => { controller.abort(); request.current?.abort(); request.current = null; };
-  }, [campaignId, storageKey]);
+  }, [campaignId, storageKey, candidateAction]);
 
   async function simulate(fresh = false) {
+    if (candidateAction.current) {
+      candidateAction.current.scrollIntoView({block: 'center'});
+      candidateAction.current.focus();
+      candidateAction.current.click();
+      return;
+    }
     if (request.current) return;
     if (!campaignId) {
       setError('Upload leads to this campaign before running a simulation.');

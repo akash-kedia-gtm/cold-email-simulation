@@ -26,7 +26,7 @@ Supabase saves one row in `public."grouped-sql"` per campaign and combination of
 
 Header matching ignores case, spaces and punctuation. For example, Sector, Company Industry and Vertical identify industry. Departments, Dept, Job Function and Team identify department. Job Level, Management Level and Seniority Level identify seniority. Person Country, Country/Region and Country of Residence identify contact country. A preferred column takes precedence when populated; otherwise the function tries the next recognized alias for that lead. City and company headquarters country describe different information and are excluded from the country aliases. See the latest audience grouping migration for the complete alias lists.
 
-The Simulate screen can still request lead grouping. The former selection routes return HTTP 410 after grouping, and the screen displays “Lead grouping is complete. Persona selection has been removed.”
+The former chunk-based selection routes return HTTP 410. Use the campaign shortlist on the Simulate screen for vector-based retrieval and group selection.
 
 ## Grouped-row embeddings
 
@@ -72,6 +72,10 @@ In the Simulate tab, click **Find top 100 overall**. Supabase assigns each compa
 
 The authenticated endpoint is `GET /api/campaigns/{campaign_id}/persona-candidates`. Each candidate includes its ID, description, score and best group number. The result also includes the winning groups’ attributes and a shortlist hash. Pending or failed group embeddings must finish or be retried before ranking. Skipped groups are counted separately.
 
-**Send to Groq** posts to the same endpoint with `?shortlist_hash=<preview hash>`. The backend checks the current shortlist and sends one text-only JSON message for the campaign. Each candidate references its description and best-matching group. The response includes the provider's completion ID, model and text acknowledgement.
+After previewing, choose a contributing lead group and click **Select personas for group**. When several groups contributed top-100 personas, **Review remaining groups** processes them in order. Each group is evaluated against the entire campaign shortlist. The browser keeps completed decisions for the current snapshot in the tab session. Refreshing the shortlist restores those decisions if its hash still matches.
 
-The local launcher prompts for the Groq key after the Supabase key. Press Enter to use the preview alone. For a separately managed backend, set `GROQ_API_KEY`; `GROQ_MODEL` defaults to `openai/gpt-oss-20b`.
+The authenticated POST to the same endpoint requires both `shortlist_hash` and `group_number`. The backend checks ownership, recomputes the shortlist and verifies that the group supplied a best score for at least one shortlisted persona. It sends that group's industry, department, seniority and country, plus each candidate's title, industry, department, seniority, country and stored description. Identical profiles share their text and list every associated reference. Python validates the JSON response and maps the references to actual `selected_persona_ids` in shortlist order. An empty selection is valid.
+
+The local launcher prompts for the Groq key after the Supabase key. Press Enter to use the preview alone. For a separately managed backend, set `GROQ_API_KEY`. The default `GROQ_MODEL` is `openai/gpt-oss-20b`. GPT-OSS uses a strict JSON schema and low reasoning effort. An alternate model must support JSON object mode.
+
+The backend budgets 8,000 tokens per rolling minute in the local Python process. Each call reserves its estimated input, 512 tokens for framing and 1,024 for completion. Install the updated embedding requirements for the GPT-OSS tokenizer. Its first use downloads the public tokenizer vocabulary. A conservative UTF-8 byte estimate is used when the tokenizer is unavailable or the model is overridden outside GPT-OSS. Oversized requests stop before sending. The server observes Groq's remaining-token and reset headers and forwards retry timing on HTTP 429. The browser waits and retries the affected group while the tab remains open. Provider limits also reflect traffic from other processes sharing the account.

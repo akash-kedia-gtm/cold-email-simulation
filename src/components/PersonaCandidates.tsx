@@ -1,10 +1,12 @@
-import {useEffect, useRef, useState} from 'react';
+import {useEffect, useRef, useState, type RefObject} from 'react';
 import {getGuestToken} from '../utils/createCampaign';
-import {leadGroupLabel} from '../utils/selectPersonaChunks';
+import {leadGroupLabel, retryDelay, SelectionError} from '../utils/selectPersonaChunks';
+import {waitForQuota} from '../utils/selectIndividualPersonas';
 
 type Group = {group_number: number; industry: string | null; department: string | null; seniority: string | null; country: string | null};
 type Candidate = {persona_id: string; similarity: number; best_group_number: number; description: string};
 type Preview = {group_count: number; skipped_group_count: number; matched_groups: Group[]; shortlist_hash: string; candidates: Candidate[]};
+type Decisions = Record<number, string[]>;
 
 async function campaignRequest(path: string, method: 'GET' | 'POST', signal: AbortSignal) {
   const response = await fetch(path, {
@@ -14,51 +16,127 @@ async function campaignRequest(path: string, method: 'GET' | 'POST', signal: Abo
     throw new Error('Could not reach the campaign backend.');
   }
   const data = await response.json();
-  if (!response.ok) throw new Error(data.error || 'The campaign request failed.');
+  if (!response.ok) throw new SelectionError(response.status, data.error || 'The campaign request failed.', retryDelay(response));
   return data;
 }
 
-export function PersonaCandidates({campaignId}: {campaignId: string}) {
+function validIds(ids: unknown, preview: Preview): ids is string[] {
+  const known = new Set(preview.candidates.map(p => p.persona_id));
+  return Array.isArray(ids) && new Set(ids).size === ids.length && ids.every(id => known.has(id));
+}
+
+function savedDecisions(key: string, preview: Preview): Decisions {
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(key) ?? 'null');
+    if (saved?.hash !== preview.shortlist_hash) return {};
+    return Object.fromEntries(Object.entries(saved.decisions).filter(([n, ids]) =>
+      preview.matched_groups.some(g => String(g.group_number) === n) && validIds(ids, preview))) as Decisions;
+  } catch { return {}; }
+}
+
+type Props = {campaignId: string; actionRef: RefObject<HTMLButtonElement | null>};
+
+export function PersonaCandidates({campaignId, actionRef}: Props) {
   const [preview, setPreview] = useState<Preview | null>(null);
-  const [receipt, setReceipt] = useState('');
+  const [number, setNumber] = useState(0);
+  const [decisions, setDecisions] = useState<Decisions>({});
   const [error, setError] = useState('');
-  const [busy, setBusy] = useState(false);
+  const [status, setStatus] = useState('');
   const active = useRef<AbortController | null>(null);
   const path = '/api/campaigns/' + encodeURIComponent(campaignId) + '/persona-candidates';
-  const labels = new Map(preview?.matched_groups.map(g => [g.group_number, leadGroupLabel(g)]));
+  const storageKey = 'groq-group-selections-v1:' + campaignId;
+  const groups = preview?.matched_groups ?? [];
+  const labels = new Map(groups.map(g => [g.group_number, leadGroupLabel(g)]));
+  const remaining = groups.filter(g => decisions[g.group_number] === undefined);
+  const busy = Boolean(status);
   useEffect(() => () => active.current?.abort(), [campaignId]);
 
-  async function request(send: boolean) {
-    if (active.current || (send && !preview)) return;
+  async function request(targets?: Group[]) {
+    if (active.current) return;
     const controller = new AbortController();
     active.current = controller;
-    setError(''); setReceipt(''); setBusy(true);
+    const signal = controller.signal;
+    setError('');
+    setStatus('Loading the campaign shortlist…');
     try {
-      const data = await campaignRequest(path + (send ? '?shortlist_hash=' + preview!.shortlist_hash : ''),
-        send ? 'POST' : 'GET', controller.signal);
-      if (controller.signal.aborted) return;
-      if (send) setReceipt(data.candidate_count + ' candidates sent to Groq. ' + data.groq.reply);
-      else setPreview(data);
-    } catch (e) {
-      if (!controller.signal.aborted) setError(e instanceof Error ? e.message : 'Could not load candidates.');
+      if (!targets) {
+        const next: Preview = await campaignRequest(path, 'GET', signal);
+        if (signal.aborted) return;
+        setPreview(next);
+        setNumber(next.matched_groups[0]?.group_number ?? 0);
+        setDecisions(savedDecisions(storageKey, next));
+        return;
+      }
+      if (!preview) return;
+      const completed = {...decisions};
+      for (const group of targets) {
+        const n = group.group_number;
+        const query = new URLSearchParams({shortlist_hash: preview.shortlist_hash, group_number: String(n)});
+        while (!signal.aborted) {
+          setStatus('Reviewing group ' + n + ' with Groq…');
+          try {
+            const result = await campaignRequest(path + '?' + query, 'POST', signal);
+            if (signal.aborted) return;
+            if (result.group_number !== n || result.shortlist_hash !== preview.shortlist_hash ||
+                !validIds(result.selected_persona_ids, preview)) throw new Error('Could not verify the returned selection.');
+            completed[n] = result.selected_persona_ids;
+            setDecisions({...completed});
+            try {
+              sessionStorage.setItem(storageKey, JSON.stringify({hash: preview.shortlist_hash, decisions: completed}));
+            } catch { /* Decisions are still available in this open view. */ }
+            break;
+          } catch (cause) {
+            if (signal.aborted) return;
+            if (!(cause instanceof SelectionError) || cause.status !== 429) throw cause;
+            const until = Date.now() + (cause.retryAfter ?? 60) * 1000;
+            setStatus('Waiting for Groq quota. Group ' + n + ' will retry at ' + new Date(until).toLocaleTimeString() + '.');
+            await waitForQuota(until, signal);
+          }
+        }
+        if (signal.aborted) return;
+      }
+    } catch (cause) {
+      if (!signal.aborted) setError(cause instanceof Error ? cause.message : 'Could not complete the request.');
     } finally {
-      if (!controller.signal.aborted) {active.current = null; setBusy(false);}
+      if (active.current === controller && !signal.aborted) {active.current = null; setStatus('');}
     }
   }
 
+  function pause() {
+    active.current?.abort();
+    active.current = null;
+    setStatus('');
+  }
+  const selected = groups.find(g => g.group_number === number);
   return (
     <section className="mx-auto my-6 w-full max-w-4xl rounded-xl border border-slate-200 bg-white p-6">
       <h2 className="text-lg font-semibold">Campaign persona shortlist</h2>
-      <div className="mt-3 flex flex-wrap gap-3">
-        <button type="button" className="rounded-lg border border-slate-300 px-3 py-2 text-sm disabled:opacity-50"
-          disabled={busy} onClick={() => request(false)}>Find top 100 overall</button>
-        {preview && preview.candidates.length > 0 &&
-          <button type="button" className="rounded-lg bg-blue-600 px-3 py-2 text-sm text-white disabled:opacity-50"
-            disabled={busy} onClick={() => request(true)}>Send to Groq</button>}
+      <div className="mt-3 flex flex-wrap items-center gap-3">
+        <button ref={selected ? undefined : actionRef} type="button" className="rounded-lg border border-slate-300 px-3 py-2 text-sm disabled:opacity-50"
+          disabled={busy} onClick={() => request()}>Find top 100 overall</button>
+        {selected && (groups.length === 1
+          ? <p className="text-sm">Group {number} · {labels.get(number)}</p>
+          : <label className="text-sm">Lead group <select className="rounded border p-2" disabled={busy}
+              value={number} onChange={e => setNumber(Number(e.target.value))}>
+              {groups.map(g => <option key={g.group_number} value={g.group_number}>{g.group_number} · {labels.get(g.group_number)}</option>)}
+            </select></label>)}
+        {selected && <button ref={actionRef} type="button" className="rounded-lg bg-blue-600 px-3 py-2 text-sm text-white disabled:opacity-50"
+          disabled={busy} onClick={() => request([selected])}>Select personas for group {number}</button>}
+        {groups.length > 1 && remaining.length > 0 && <button type="button" disabled={busy}
+          className="rounded-lg border px-3 py-2 text-sm" onClick={() => request(remaining)}>Review remaining groups ({remaining.length})</button>}
+        {busy && <button type="button" className="rounded-lg border px-3 py-2 text-sm" onClick={pause}>Pause</button>}
       </div>
-      {busy && <p role="status" className="mt-2 text-sm">Processing the campaign shortlist…</p>}
+      {busy && <p role="status" className="mt-2 text-sm">{status}</p>}
       {error && <p role="alert" className="mt-2 text-sm text-rose-700">{error}</p>}
-      {receipt && <p role="status" className="mt-2 text-sm">{receipt}</p>}
+      {groups.length > 1 && Object.keys(decisions).length > 0 && <p className="mt-3 text-sm">{Object.keys(decisions).length} of {groups.length} contributing groups reviewed</p>}
+      {selected && decisions[number] && <div className="mt-3 text-sm" role="status">
+        {decisions[number].length === 0 ? <p>Groq found no suitable personas for group {number}.</p> :
+          <details open><summary>Group {number} · {decisions[number].length} selected {decisions[number].length === 1 ? 'persona' : 'personas'}</summary>
+            <ul className="mt-2 max-h-64 overflow-auto">
+              {preview?.candidates.filter(p => decisions[number].includes(p.persona_id)).map(p =>
+                <li className="mb-2" key={p.persona_id}>{p.description}<br/><code>{p.persona_id}</code></li>)}
+            </ul></details>}
+      </div>}
       {preview && preview.skipped_group_count > 0 && <p className="mt-2 text-sm">{preview.skipped_group_count} lead groups had no usable embedding.</p>}
       {preview && <details key={preview.shortlist_hash} className="mt-4 text-sm">
         <summary className="cursor-pointer">{preview.candidates.length} distinct personas ranked across {preview.group_count} lead groups</summary>
