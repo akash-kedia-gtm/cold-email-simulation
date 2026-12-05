@@ -6,7 +6,7 @@ import {CampaignsDashboard} from './components/CampaignsDashboard';
 import {CampaignBuilderHeader} from './components/CampaignBuilderHeader';
 import {CampaignLeads} from './components/CampaignLeads';
 import {EmailStep} from './components/EmailStep';
-import {saveEmailDraft} from './utils/saveEmailDraft';
+import {saveEmailDraft, setPilotTarget} from './utils/saveEmailDraft';
 import {SimulationPreparation} from './components/SimulationPreparation';
 
 import {changeLeads, encodeLeadCsv, fetchLeads, importLeads} from './utils/uploadedLeads';
@@ -31,6 +31,21 @@ export default function App() {
   }, [toast]);
 
   const activeCampaign = campaigns.find((c) => c.id === activeCampaignId) || null;
+  const savedCampaignId = activeCampaign?.userId ? activeCampaign.id : null;
+  const pilotStep = activeCampaign?.steps[0]?.id;
+  const pilotVariant = activeCampaign?.steps[0]?.activeVariantId;
+  useEffect(() => {
+    if (!savedCampaignId || !pilotStep || !pilotVariant) return;
+    const controller = new AbortController();
+    let timer: ReturnType<typeof setTimeout>;
+    async function sync() {
+      try { await setPilotTarget(savedCampaignId!, pilotStep!, pilotVariant!, controller.signal); }
+      catch { if (!controller.signal.aborted) timer = setTimeout(sync, 3000); }
+    }
+    void sync();
+    return () => { controller.abort(); clearTimeout(timer); };
+  }, [savedCampaignId, pilotStep, pilotVariant]);
+
 
   const updateActiveCampaign = (updater: (camp: Campaign) => Campaign) => {
     if (!activeCampaignId) return;

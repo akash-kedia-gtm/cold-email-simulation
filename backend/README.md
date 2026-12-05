@@ -81,3 +81,13 @@ The local launcher prompts for the Groq key after the Supabase key. A separately
 After Groq returns, the backend validates the references and asks Supabase to resolve each selected UUID in `public.synthetic_personas`. In one transaction Supabase saves one row in `public.simulations` per simulation and persona. Each row has the campaign ID, simulation ID, persona ID, contributing group numbers, selection time and the complete source row in `persona_snapshot` (JSONB). Every original column, including null values and nested work history and traits, is captured at selection time.
 
 All group decisions from the run share a simulation ID. A persona selected by two groups retains its first snapshot and both group numbers. Empty selections have a saved group receipt and zero persona rows. The private run record preserves the committed result after a lost response. Missing source profiles roll back the entire group. Only the backend service role can read or write these records through the app’s ownership-checked RPCs.
+
+## Five-agent email pilot
+
+From the repository root with the existing backend environment active, run `npm run setup:edsl` once, then start the app with `npm run dev:local`. Setup installs EDSL 1.0.9 in an isolated Python 3.11 environment. The pilot uses the same backend Groq key, model setting and minute budget as persona selection.
+
+The pilot starts when Supabase has both a prepared audience and a saved subject and body for the active variant of the campaign’s first email. At that point it freezes the draft and takes a reproducible sample of up to five distinct confirmed persona snapshots. Each EDSL agent receives work and communication traits from its own snapshot and the personalized email. It answers one free-text question with either the reply it would write or `NO_REPLY`.
+
+Supabase saves each outcome in `public.simulation_responses`, keyed by simulation and persona. One committed dispatch per interview caps the pilot at five Groq calls even across restarts. An interrupted or rejected request after dispatch counts as a failed interview. Waiting for local quota before dispatch can resume automatically. Editing the draft or reopening the same prepared simulation does not repeat its interviews.
+
+The Simulate tab shows aggregate progress. Run the backend suite with `python -m unittest discover -s backend`. To include the real EDSL runner with a mocked provider, set `RUN_EDSL_TESTS=1` and `TEST_EDSL_PYTHON="$PWD/.venv-edsl/bin/python"`. The rollback fixture in `backend/tests_sql/email_pilot.sql` exercises the slot cap, frozen draft, ownership and interrupted dispatch.

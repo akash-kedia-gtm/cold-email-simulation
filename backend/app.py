@@ -151,7 +151,7 @@ def application(environ, start_response):
             wake_embeddings()
         path = environ["PATH_INFO"]
         allowed = "POST"
-        match = re.fullmatch(r"/api/campaigns/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})/(leads|email-sequence|audience-groups|group-embeddings|chunk-selection|persona-selection|preparation)", path)
+        match = re.fullmatch(r"/api/campaigns/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})/(leads|email-sequence|audience-groups|group-embeddings|chunk-selection|persona-selection|preparation|pilot-target)", path)
         candidates = re.fullmatch(r"/api/campaigns/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})/persona-candidates", path)
         if candidates:
             allowed = "GET, POST"
@@ -159,6 +159,21 @@ def application(environ, start_response):
                 raise ApiError(405, "Use GET to preview candidates or POST to send them to Groq.")
             status, result = handle_candidates(environ, candidates[1], guest_owner(environ),
                 lambda name, args: database_request("POST", {}, args, "rpc/" + name))
+        elif match and match[2] == "pilot-target":
+            allowed = "PUT"
+            if environ["REQUEST_METHOD"] != "PUT":
+                raise ApiError(405, "Use PUT to set the active first email.")
+            owner = guest_owner(environ)
+            try:
+                target = json.loads(read_body(environ, "application/json"))
+                if not isinstance(target, dict) or set(target) != {"step_id", "variant_id"} or not all(
+                        isinstance(v, str) and 0 < len(v) <= 128 and "\x00" not in v for v in target.values()):
+                    raise ValueError
+            except (ValueError, UnicodeError):
+                raise ApiError(400, "Invalid email step or variant.") from None
+            database_request("POST", {}, {"p_campaign": match[1], "p_owner": owner, "p_step": target["step_id"],
+                             "p_variant": target["variant_id"]}, "rpc/set_pilot_target")
+            status, result = 200, {"saved": True}
         elif match and match[2] == "preparation":
             allowed = "GET, POST"
             if environ["REQUEST_METHOD"] not in ("GET", "POST"):
@@ -166,6 +181,9 @@ def application(environ, start_response):
             status, result = 200, database_request("POST", {}, {"p_campaign": match[1],
                 "p_owner": guest_owner(environ), "p_start": environ["REQUEST_METHOD"] == "POST"},
                 "rpc/campaign_preparation_status")
+            if result.get("state") == "ready":
+                result = database_request("POST", {}, {"p_campaign": match[1], "p_owner": guest_owner(environ)},
+                                          "rpc/email_pilot_progress")
         elif match and match[2] == "email-sequence":
             allowed = "PUT"
             if environ["REQUEST_METHOD"] != "PUT":

@@ -3,6 +3,7 @@ import logging
 from threading import Event, Lock, Thread
 from uuid import UUID, uuid5
 
+from .email_pilot import process_interview
 from .groq_budget import QuotaWait
 from .lead_import import ApiError
 from .persona_candidates import send_to_groq
@@ -104,6 +105,10 @@ class PreparationWorker:
                 job = self.rpc("claim_campaign_preparation", {})
                 if job:
                     advance_job(job, self.rpc, self.catalog_ready)
+                interview = self.rpc("claim_pilot_interview", {})
+                if interview:
+                    process_interview(interview, self.rpc)
+                if job or interview:
                     continue
             except Exception:
                 logging.exception("Campaign preparation worker could not advance a job")

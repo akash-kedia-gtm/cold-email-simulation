@@ -19,3 +19,11 @@ export async function saveEmailDraft(campaignId: string, stepId: string, variant
     throw new Error('Could not confirm the draft save. Please retry.');
   }
 }
+
+export async function setPilotTarget(campaignId: string, stepId: string, variantId: string, signal: AbortSignal) {
+  const res = await fetch('/api/campaigns/' + encodeURIComponent(campaignId) + '/pilot-target', {
+    method: 'PUT', signal, headers: {'Content-Type': 'application/json', Authorization: 'Bearer ' + await getGuestToken()},
+    body: JSON.stringify({step_id: stepId, variant_id: variantId}),
+  });
+  if (!res.ok) throw new Error('Could not synchronize the active email.');
+}

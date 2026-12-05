@@ -9,16 +9,25 @@ const stages = [
   ['matching', 'Finding the closest synthetic personas'],
   ['confirming', 'Confirming matches with the LLM'],
   ['saving', 'Saving confirmed personas for simulation'],
+  ['simulating', 'Simulating recipient responses'],
 ] as const;
 
 type Stage = typeof stages[number][0];
 type State = 'queued' | 'running' | 'waiting' | 'ready' | 'no_matches' | 'no_leads' | 'failed';
-type Progress = {stage: Stage; state: State; notice: string | null};
+type Progress = {stage: Stage; state: State; notice: string | null; completed?: number; total?: number};
 const empty: Progress = {stage: 'grouping', state: 'no_leads', notice: null};
 
 function summary(progress: Progress | null) {
   if (!progress) return 'Checking preparation status…';
-  if (progress.state === 'ready') return 'Preparation complete. Your audience is ready for simulation.';
+  if (progress.stage === 'simulating') {
+    if (progress.state === 'ready') return `Email pilot complete. ${progress.completed} of ${progress.total} interviews finished.`;
+    if (progress.state === 'failed') return 'The pilot finished with an interview error. Results are saved for review.';
+    if (progress.notice === 'draft') return 'Your audience is ready. Save a subject and body for the active first email to start the pilot.';
+    if (progress.notice === 'runtime') return 'Waiting for the EDSL runtime. Run npm run setup:edsl in the project terminal.';
+    if (progress.notice === 'key') return 'Waiting for the Groq API key in the backend.';
+    if (progress.notice === 'quota') return 'Waiting for Groq quota. The remaining interviews will resume automatically.';
+    return `Running the email pilot. ${progress.completed} of ${progress.total} interviews finished.`;
+  }
   if (progress.state === 'no_leads') return 'Upload contacts to begin.';
   if (progress.state === 'no_matches') return progress.notice === 'unusable_groups'
     ? 'The lead groups have no usable matching attributes.' : 'No suitable personas were found for these leads.';
@@ -89,7 +98,7 @@ export function SimulationPreparation({campaignId}: {campaignId: string | null})
   return (
     <main className="flex-1 bg-slate-50 px-4 py-8 sm:py-12">
       <section className="mx-auto max-w-2xl" aria-labelledby="prep-heading">
-        <h1 id="prep-heading" className="text-2xl font-semibold tracking-tight text-slate-900">Simulation preparation</h1>
+        <h1 id="prep-heading" className="text-2xl font-semibold tracking-tight text-slate-900">Campaign simulation</h1>
         <p className="mt-2 text-sm text-slate-600" role="status">{connection || summary(progress)}</p>
         <ol className="mt-6 space-y-2.5">
           {stages.map(([key, label], index) => {
