@@ -87,7 +87,7 @@ export function SimulationResults({responses, campaignId, failure, onRetry}: {
           ))}
         </dl>
         {failed > 0 && <p role="status" className="text-sm text-amber-800">
-          {failed} {failed === 1 ? 'interview failed' : 'interviews failed'}. Only completed interviews count toward personas reached.
+          {failed} {failed === 1 ? 'email' : 'emails'} failed. Only successfully simulated emails count toward personas reached.
         </p>}
         {notRun > 0 && <p className="text-sm text-slate-600">{notRun} {notRun === 1 ? 'persona was' : 'personas were'} held back after the first interview failed.</p>}
         {failure && campaignId && <PilotRecovery key={failure.simulation_id} campaignId={campaignId} failure={failure} onStarted={onRetry} />}
