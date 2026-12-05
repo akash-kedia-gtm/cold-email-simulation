@@ -8,6 +8,7 @@ import {CampaignLeads} from './components/CampaignLeads';
 import {EmailStep} from './components/EmailStep';
 import {saveEmailDraft} from './utils/saveEmailDraft';
 import {SimulateStep} from './components/SimulateStep';
+import {PersonaCandidates} from './components/PersonaCandidates';
 
 import {changeLeads, encodeLeadCsv, fetchLeads, importLeads} from './utils/uploadedLeads';
 import {persistNewCampaign} from './utils/createCampaign';
@@ -198,6 +199,10 @@ export default function App() {
           }}
           onSaveToast={(msg) => setToast(msg)}
         />
+      )}
+
+      {activeTab === 'simulate' && activeCampaign.userId && !activeCampaign.id.startsWith('camp_') && (
+        <PersonaCandidates key={activeCampaign.id} campaignId={activeCampaign.id} />
       )}
 
       {activeTab === 'simulate' && (

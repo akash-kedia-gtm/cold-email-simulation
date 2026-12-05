@@ -25,8 +25,11 @@ def main():
     if not secret.startswith("sb_secret_"):
         raise SystemExit("Use the server secret key starting with sb_secret_ from Supabase API Keys.")
 
-    # Older installations may still export a server credential. Keep it out of Vite.
-    ui_env.pop("GROQ_API_KEY", None)
+    groq_key = ui_env.pop("GROQ_API_KEY", "").strip()
+    if not groq_key and sys.stdin.isatty():
+        groq_key = getpass("Groq API key (hidden, Enter to skip): ").strip()
+    if groq_key:
+        os.environ["GROQ_API_KEY"] = groq_key
     os.environ["SUPABASE_SECRET_KEY"] = secret
     os.environ.setdefault("SUPABASE_URL", "https://oavhpcalbswucntnlbzr.supabase.co")
     try:

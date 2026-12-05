@@ -65,3 +65,13 @@ Run the same command to resume. Use `--retry-failed` to include previously faile
 The `persona-description-v1` preprocessing step trims surrounding spaces, tabs, carriage returns and newlines. It preserves case, punctuation and internal whitespace. SHA-256 covers the exact UTF-8 input. Empty descriptions and descriptions above 512 tokens including special tokens are marked skipped with a reason. The job uses the grouped worker's pinned GTE loader, normalization and 768-dimensional vector validation. Only ready rows have a vector. A description edit invalidates its previous claim and vector when the trimmed text changes.
 
 Each run prints saved progress and final counts by status. To change the embedding configuration, update the Python model or preprocessing version and the database claim function together, then rerun the job. To test model-backed behavior, set `RUN_GTE_TESTS=1` and run `python -m unittest discover -s backend`.
+
+## Ranked persona candidates
+
+In a saved campaign's Simulate tab, choose a lead group in **Persona candidates** and click **Find top 100**. Supabase computes cosine distance against every ready persona embedded with the group's model and revision. Results are ranked by increasing distance and then persona ID. The displayed similarity is one minus cosine distance. Each result includes its stored description, including when several IDs share the same text.
+
+The campaign backend accepts `GET /api/campaigns/{campaign_id}/groups/{group_number}/persona-candidates` with the existing guest bearer credential. It returns the group attributes, group input hash and up to 100 ordered objects containing `persona_id`, `similarity` and `description`. Pending, failed or skipped group embeddings return their status. A ready group with no compatible personas returns an empty list.
+
+**Send to Groq** posts to the same endpoint with `?input_hash=<preview hash>`. The server rechecks the group and sends one chat request. The JSON contains the lead group, a list of distinct description strings and ranked tuples of persona ID, cosine similarity and zero-based description index. The database retains all embedding arrays. The response contains the provider's completion ID, model and text acknowledgement. This stage ends when Groq acknowledges the shortlist.
+
+The local launcher prompts for the Groq key after the Supabase key. Press Enter to use the preview alone. For a separately managed backend, set `GROQ_API_KEY`; `GROQ_MODEL` defaults to `openai/gpt-oss-20b`.

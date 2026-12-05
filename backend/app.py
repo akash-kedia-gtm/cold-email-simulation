@@ -15,6 +15,7 @@ from wsgiref.simple_server import make_server
 
 from .lead_import import ApiError, handle_leads, read_body
 from .group_embeddings import EmbeddingWorker
+from .persona_candidates import handle_candidates
 
 
 _worker = None
@@ -141,7 +142,14 @@ def application(environ, start_response):
         path = environ["PATH_INFO"]
         allowed = "POST"
         match = re.fullmatch(r"/api/campaigns/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})/(leads|email-sequence|audience-groups|group-embeddings|chunk-selection|persona-selection)", path)
-        if match and match[2] == "email-sequence":
+        candidates = re.fullmatch(r"/api/campaigns/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})/groups/([0-9]{1,19})/persona-candidates", path)
+        if candidates:
+            allowed = "GET, POST"
+            if environ["REQUEST_METHOD"] not in ("GET", "POST"):
+                raise ApiError(405, "Use GET to preview candidates or POST to send them to Groq.")
+            status, result = handle_candidates(environ, candidates[1], int(candidates[2]), guest_owner(environ),
+                lambda name, args: database_request("POST", {}, args, "rpc/" + name))
+        elif match and match[2] == "email-sequence":
             allowed = "PUT"
             if environ["REQUEST_METHOD"] != "PUT":
                 raise ApiError(405, "Use PUT to save an email draft.")
