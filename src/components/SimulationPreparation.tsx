@@ -2,7 +2,7 @@ import {useEffect, useState} from 'react';
 import {Check, Circle, CircleAlert, Clock3, Loader2} from 'lucide-react';
 import {getGuestToken} from '../utils/createCampaign';
 
-import {SimulationResults, type PersonaResponse} from './SimulationResults';
+import {SimulationResults, type AccessFailure, type PersonaResponse} from './SimulationResults';
 
 const stages = [
   ['persona_embeddings', 'Checking persona embeddings'],
@@ -16,7 +16,7 @@ const stages = [
 
 type Stage = typeof stages[number][0];
 type State = 'queued' | 'running' | 'waiting' | 'ready' | 'no_matches' | 'no_leads' | 'failed';
-type Progress = {stage: Stage; state: State; notice: string | null; completed?: number; total?: number; responses?: PersonaResponse[]};
+type Progress = {stage: Stage; state: State; notice: string | null; completed?: number; total?: number; responses?: PersonaResponse[]; access_failure?: AccessFailure};
 const empty: Progress = {stage: 'grouping', state: 'no_leads', notice: null};
 
 function summary(progress: Progress | null) {
@@ -58,6 +58,7 @@ function rowState(progress: Progress | null, index: number) {
 
 export function SimulationPreparation({campaignId}: {campaignId: string | null}) {
   const [progress, setProgress] = useState<Progress | null>(campaignId ? null : empty);
+  const [retryNumber, setRetryNumber] = useState(0);
   const [connection, setConnection] = useState('');
   useEffect(() => {
     if (!campaignId) return;
@@ -95,10 +96,11 @@ export function SimulationPreparation({campaignId}: {campaignId: string | null})
     };
     void poll();
     return () => { controller.abort(); clearTimeout(timer); };
-  }, [campaignId]);
+  }, [campaignId, retryNumber]);
 
   if (progress?.stage === 'simulating' && (progress.state === 'ready' || progress.state === 'failed') && progress.responses) {
-    return <SimulationResults responses={progress.responses} />;
+    return <SimulationResults responses={progress.responses} campaignId={campaignId}
+      failure={progress.access_failure} onRetry={() => { setProgress(null); setRetryNumber(n => n + 1); }} />;
   }
 
   return (

@@ -6,9 +6,10 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import Mock, patch
 from uuid import uuid4
+from urllib.error import HTTPError
 
 from backend.app import application
-from backend.email_pilot import edsl_exchange, interview_input, process_interview
+from backend.email_pilot import GroqRejected, groq_completion, edsl_exchange, interview_input, process_interview
 from backend.groq_budget import QuotaWait
 from backend.lead_import import ApiError
 
@@ -47,6 +48,41 @@ class PilotTests(unittest.TestCase):
         self.assertEqual(self.rpc.call_args_list[0].args[0],"dispatch_labelled_pilot_interview")
         args=self.rpc.call_args.args[1]
         self.assertEqual((args["p_status"],args["p_reply"],args["p_request_id"]),("no_reply",None,"fixture"))
+
+    @patch("backend.email_pilot.build_opener")
+    def test_provider_access_error_is_actionable_and_uses_app_identity(self, opener):
+        from backend.persona_candidates import GROQ_USER_AGENT
+        for body, code in ((b'{"error":{"code":"model_permission_blocked_project","message":"secret contents"}}',
+                            "model_permission_blocked_project"), (b"error code: 1010","1010")):
+            exc = HTTPError("https://example.invalid", 403, "forbidden", {"x-request-id":"req_example123"}, io.BytesIO(body))
+            opener.return_value.open.side_effect = exc
+            with self.assertRaises(GroqRejected) as caught:
+                groq_completion("fixture", [], "fixture")
+            self.assertEqual(opener.return_value.open.call_args.args[0].get_header("User-agent"), GROQ_USER_AGENT)
+            self.provider.side_effect = caught.exception
+            self.run_job()
+            saved = self.rpc.call_args.args[1]
+            self.assertIn(code, saved["p_error"])
+            self.assertNotIn("secret contents", saved["p_error"])
+            self.assertEqual(saved["p_request_id"], "req_example123")
+        self.assertEqual(opener.return_value.open.call_count, 2)
+
+    @patch("backend.app.wake_embeddings")
+    @patch("backend.app.database_request")
+    def test_recovery_api_uses_owner_and_expected_run(self, db, _wake):
+        previous, campaign = str(uuid4()), str(uuid4())
+        body = json.dumps({"simulation_id":previous}).encode()
+        env = {"PATH_INFO":"/api/campaigns/"+campaign+"/pilot-retry","REQUEST_METHOD":"POST",
+               "HTTP_AUTHORIZATION":"Bearer "+"a"*64, "CONTENT_TYPE":"application/json",
+               "CONTENT_LENGTH":str(len(body)),"wsgi.input":io.BytesIO(body)}
+        db.return_value = str(uuid4())
+        statuses = []
+        response = application(env, lambda status,headers: statuses.append(status))
+        self.assertEqual(json.loads(response[0])["simulation_id"], db.return_value)
+        self.assertTrue(statuses[-1].startswith("200"))
+        self.assertEqual(db.call_args.args[-1], "rpc/retry_pilot_access")
+        self.assertEqual(db.call_args.args[2]["p_previous"], previous)
+        self.assertIn("p_owner", db.call_args.args[2])
 
     def test_labels_and_raw_reply_saved_together(self):
         for label in ("POSITIVE", "NEGATIVE"):

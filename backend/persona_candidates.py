@@ -12,6 +12,7 @@ from .group_embeddings import FIELDS
 from .lead_import import ApiError
 
 GROQ_URL = "https://api.groq.com/openai/v1/chat/completions"
+GROQ_USER_AGENT = "cold-email-simulation/1.0"
 DEFAULT_MODEL = "openai/gpt-oss-20b"
 PROFILE_FIELDS = ("current_title", *FIELDS, "description")
 BUDGET = MinuteBudget()
@@ -86,7 +87,7 @@ def send_to_groq(group, candidates):
         body["reasoning_effort"] = "low"
     request = Request(GROQ_URL, data=compact(body).encode("utf-8"), method="POST",
                       headers={"Authorization": "Bearer " + key, "Content-Type": "application/json",
-                               "User-Agent": "cold-email-simulation/1.0"})
+                               "User-Agent": GROQ_USER_AGENT})
     estimate = request_tokens(model, [INSTRUCTION, content, compact(response_format)])
     BUDGET.reserve(estimate)
     try:

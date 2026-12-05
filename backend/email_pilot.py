@@ -14,7 +14,7 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 from .groq_budget import COMPLETION_TOKENS, GPT_OSS, QuotaWait, request_tokens
 from .lead_import import ApiError
-from .persona_candidates import BUDGET, DEFAULT_MODEL, GROQ_URL, compact
+from .persona_candidates import BUDGET, DEFAULT_MODEL, GROQ_URL, GROQ_USER_AGENT, compact
 
 ROOT = Path(__file__).resolve().parents[1]
 TRAITS = ("current_title", "job_function", "seniority", "industry", "company_size_band", "country",
@@ -81,12 +81,44 @@ class NoRedirect(HTTPRedirectHandler):
         return None
 
 
+class GroqRejected(ValueError):
+    def __init__(self, error):
+        # Retain provider identifiers. Error prose and HTML can echo the submitted email.
+        message = f"Groq returned HTTP {error.code}."
+        self.request_id = None
+        headers = error.headers or {}
+        try:
+            raw = error.read(8192).decode("utf-8", errors="replace").strip()
+        except OSError:
+            raw = ""
+        try:
+            payload = json.loads(raw)
+        except ValueError:
+            payload = {}
+        if not isinstance(payload, dict):
+            payload = {}
+        detail = payload.get("error")
+        detail = detail if isinstance(detail, dict) else {}
+        code = detail.get("code") or detail.get("type") or ""
+        if isinstance(code, str) and re.fullmatch(r"[a-z][a-z0-9_]{0,60}", code) and not code.startswith(("gsk_", "sb_")):
+            message += f" Code: {code}."
+        elif re.fullmatch(r"error code: [0-9]{3,5}", raw, re.I):
+            message += f" Edge code: {raw.split()[-1]}."
+        for token in (headers.get("x-request-id"), headers.get("x-groq-request-id"),
+                      payload.get("request_id"), detail.get("request_id")):
+            if isinstance(token, str) and re.fullmatch(r"(?:req_[a-zA-Z0-9_-]{1,80}|[a-fA-F0-9-]{16,64})", token):
+                self.request_id = token
+                message += f" Request ID: {token}."
+                break
+        super().__init__(message)
+
+
 def groq_completion(model, messages, key):
     body = {"model": model, "messages": messages, "max_completion_tokens": COMPLETION_TOKENS}
     if model in GPT_OSS:
         body["reasoning_effort"] = "low"
     request = Request(GROQ_URL, data=compact(body).encode(), headers={
-        "Authorization": "Bearer " + key, "Content-Type": "application/json"})
+        "Authorization": "Bearer " + key, "Content-Type": "application/json", "User-Agent": GROQ_USER_AGENT})
     try:
         with build_opener(NoRedirect()).open(request, timeout=60) as response:
             BUDGET.observe(response.headers)
@@ -94,7 +126,7 @@ def groq_completion(model, messages, key):
     except HTTPError as exc:
         if exc.code == 429:
             BUDGET.throttled(exc.headers)
-        raise ValueError(f"Groq returned HTTP {exc.code}.") from None
+        raise GroqRejected(exc) from None
     choice = result["choices"][0]
     if choice.get("finish_reason") != "stop" or not isinstance(choice["message"].get("content"), str):
         raise ValueError("Groq returned an incomplete interview.")
@@ -177,6 +209,9 @@ def process_interview(job, rpc, exchange=edsl_exchange, provider=groq_completion
             if label.strip() not in ("POSITIVE", "NEGATIVE") or not reply or reply == "NO_REPLY":
                 raise ValueError("The interview did not provide a labelled email reply.")
             status, intent = "replied", label.strip().lower()
+    except GroqRejected as exc:
+        logging.warning("EDSL interview rejected: %s", exc)
+        return finish("failed", p_error=str(exc), p_request_id=exc.request_id)
     except QuotaWait as exc:
         if not dispatched:
             return finish("queued", p_error="quota", p_delay=exc.retry_after)

@@ -151,7 +151,7 @@ def application(environ, start_response):
             wake_embeddings()
         path = environ["PATH_INFO"]
         allowed = "POST"
-        match = re.fullmatch(r"/api/campaigns/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})/(leads|email-sequence|audience-groups|group-embeddings|chunk-selection|persona-selection|preparation|pilot-target)", path)
+        match = re.fullmatch(r"/api/campaigns/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})/(leads|email-sequence|audience-groups|group-embeddings|chunk-selection|persona-selection|preparation|pilot-target|pilot-retry)", path)
         candidates = re.fullmatch(r"/api/campaigns/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})/persona-candidates", path)
         if candidates:
             allowed = "GET, POST"
@@ -159,6 +159,22 @@ def application(environ, start_response):
                 raise ApiError(405, "Use GET to preview candidates or POST to send them to Groq.")
             status, result = handle_candidates(environ, candidates[1], guest_owner(environ),
                 lambda name, args: database_request("POST", {}, args, "rpc/" + name))
+        elif match and match[2] == "pilot-retry":
+            if environ["REQUEST_METHOD"] != "POST":
+                raise ApiError(405, "Use POST to retry a failed pilot.")
+            owner = guest_owner(environ)
+            try:
+                body = json.loads(read_body(environ, "application/json"))
+                if not isinstance(body, dict) or set(body) != {"simulation_id"}:
+                    raise ValueError
+                previous = str(UUID(str(body["simulation_id"])))
+            except (ValueError, UnicodeError):
+                raise ApiError(400, "Invalid previous simulation ID.") from None
+            if not os.getenv("GROQ_API_KEY", "").strip():
+                raise ApiError(503, "Restart the backend and enter your Groq API key at the hidden prompt.")
+            simulation_id = database_request("POST", {}, {"p_campaign": match[1], "p_owner": owner,
+                                             "p_previous": previous}, "rpc/retry_pilot_access")
+            status, result = 200, {"simulation_id": simulation_id}
         elif match and match[2] == "pilot-target":
             allowed = "PUT"
             if environ["REQUEST_METHOD"] != "PUT":
