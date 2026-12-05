@@ -68,10 +68,10 @@ Each run prints saved progress and final counts by status. To change the embeddi
 
 ## Ranked persona candidates
 
-In a saved campaign's Simulate tab, choose a lead group in **Persona candidates** and click **Find top 100**. Supabase computes cosine distance against every ready persona embedded with the group's model and revision. Results are ranked by increasing distance and then persona ID. The displayed similarity is one minus cosine distance. Each result includes its stored description, including when several IDs share the same text.
+In the Simulate tab, click **Find top 100 overall**. Supabase assigns each compatible, ready persona its maximum cosine similarity across the campaign's ready lead groups. It ranks distinct persona IDs by that score and returns up to 100 total. Equal scores are ordered by persona ID. If several groups tie for one persona, the lowest group number supplies the matching context. Lead counts do not weight the scores.
 
-The campaign backend accepts `GET /api/campaigns/{campaign_id}/groups/{group_number}/persona-candidates` with the existing guest bearer credential. It returns the group attributes, group input hash and up to 100 ordered objects containing `persona_id`, `similarity` and `description`. Pending, failed or skipped group embeddings return their status. A ready group with no compatible personas returns an empty list.
+The authenticated endpoint is `GET /api/campaigns/{campaign_id}/persona-candidates`. Each candidate includes its ID, description, score and best group number. The result also includes the winning groups’ attributes and a shortlist hash. Pending or failed group embeddings must finish or be retried before ranking. Skipped groups are counted separately.
 
-**Send to Groq** posts to the same endpoint with `?input_hash=<preview hash>`. The server rechecks the group and sends one chat request. The JSON contains the lead group, a list of distinct description strings and ranked tuples of persona ID, cosine similarity and zero-based description index. The database retains all embedding arrays. The response contains the provider's completion ID, model and text acknowledgement. This stage ends when Groq acknowledges the shortlist.
+**Send to Groq** posts to the same endpoint with `?shortlist_hash=<preview hash>`. The backend checks the current shortlist and sends one text-only JSON message for the campaign. Each candidate references its description and best-matching group. The response includes the provider's completion ID, model and text acknowledgement.
 
 The local launcher prompts for the Groq key after the Supabase key. Press Enter to use the preview alone. For a separately managed backend, set `GROQ_API_KEY`; `GROQ_MODEL` defaults to `openai/gpt-oss-20b`.
