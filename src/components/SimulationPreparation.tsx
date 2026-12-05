@@ -11,7 +11,7 @@ const stages = [
   ['matching', 'Finding the closest synthetic personas'],
   ['confirming', 'Confirming matches with the LLM'],
   ['saving', 'Saving confirmed personas for simulation'],
-  ['simulating', 'Simulating recipient responses'],
+  ['simulating', 'Now Simulating with synthetic personas'],
 ] as const;
 
 type Stage = typeof stages[number][0];
