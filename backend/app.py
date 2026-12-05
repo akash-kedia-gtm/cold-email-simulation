@@ -14,22 +14,31 @@ from wsgiref.simple_server import make_server
 
 
 from .lead_import import ApiError, handle_leads, read_body
-from .group_embeddings import EmbeddingWorker
+from .group_embeddings import EmbeddingWorker, MODEL, REVISION
+from .campaign_preparation import PreparationWorker
 from .persona_candidates import handle_candidates
 
 
 _worker = None
+_preparation_worker = None
 _worker_lock = Lock()
 
 
 def wake_embeddings(campaign=None):
-    global _worker
+    global _worker, _preparation_worker
     if not os.environ.get("SUPABASE_URL") or not os.environ.get("SUPABASE_SECRET_KEY"):
         return
     with _worker_lock:
         if _worker is None:
             _worker = EmbeddingWorker(lambda name, args: database_request("POST", {}, args, "rpc/" + name))
         _worker.start(campaign)
+        if _preparation_worker is None:
+            _preparation_worker = PreparationWorker(
+                lambda name, args: database_request("POST", {}, args, "rpc/" + name),
+                lambda: bool(database_request("GET", {"select": "embedding_status", "limit": "1",
+                             "embedding_status": "eq.ready", "embedding_model": "eq." + MODEL,
+                             "embedding_model_revision": "eq." + REVISION}, path="synthetic-personas-vector")))
+        _preparation_worker.start()
 
 
 def read_creation(environ):
@@ -142,7 +151,7 @@ def application(environ, start_response):
             wake_embeddings()
         path = environ["PATH_INFO"]
         allowed = "POST"
-        match = re.fullmatch(r"/api/campaigns/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})/(leads|email-sequence|audience-groups|group-embeddings|chunk-selection|persona-selection)", path)
+        match = re.fullmatch(r"/api/campaigns/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})/(leads|email-sequence|audience-groups|group-embeddings|chunk-selection|persona-selection|preparation)", path)
         candidates = re.fullmatch(r"/api/campaigns/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})/persona-candidates", path)
         if candidates:
             allowed = "GET, POST"
@@ -150,6 +159,13 @@ def application(environ, start_response):
                 raise ApiError(405, "Use GET to preview candidates or POST to send them to Groq.")
             status, result = handle_candidates(environ, candidates[1], guest_owner(environ),
                 lambda name, args: database_request("POST", {}, args, "rpc/" + name))
+        elif match and match[2] == "preparation":
+            allowed = "GET, POST"
+            if environ["REQUEST_METHOD"] not in ("GET", "POST"):
+                raise ApiError(405, "Use GET or POST for preparation status.")
+            status, result = 200, database_request("POST", {}, {"p_campaign": match[1],
+                "p_owner": guest_owner(environ), "p_start": environ["REQUEST_METHOD"] == "POST"},
+                "rpc/campaign_preparation_status")
         elif match and match[2] == "email-sequence":
             allowed = "PUT"
             if environ["REQUEST_METHOD"] != "PUT":

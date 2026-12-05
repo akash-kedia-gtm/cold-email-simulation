@@ -6,9 +6,10 @@ import {LeadsStep} from './LeadsStep';
 
 interface Props {
   campaign: Campaign;
+  onImported: () => void;
   onRows: (leads: Lead[], promoted?: Campaign) => void;
 }
-export function CampaignLeads({campaign, onRows}: Props) {
+export function CampaignLeads({campaign, onRows, onImported}: Props) {
   const isSaved = !!campaign.userId && !campaign.id.startsWith('camp_');
   const [columns, setColumns] = useState<CsvColumn[]>([]);
   const [busy, setBusy] = useState(isSaved);
@@ -18,6 +19,11 @@ export function CampaignLeads({campaign, onRows}: Props) {
   const current = useRef({campaign,onRows});
   current.current = {campaign,onRows};
   const pending = useRef(false);
+  const mounted = useRef(false);
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
   const promoted = useRef<Campaign | undefined>(undefined);
   useEffect(() => {
     if (!isSaved) return;
@@ -58,6 +64,7 @@ export function CampaignLeads({campaign, onRows}: Props) {
         const result = await importLeads(promoted.current?.id || campaign.id,file);
         setColumns(result.columns);
         onRows([...legacy, ...result.leads], promoted.current);
+        if (mounted.current) onImported();
       })}
       onUpdateLeads={next => run(async () => {
         if (!isSaved) { onRows(next); return; }

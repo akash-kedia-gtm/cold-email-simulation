@@ -7,8 +7,7 @@ import {CampaignBuilderHeader} from './components/CampaignBuilderHeader';
 import {CampaignLeads} from './components/CampaignLeads';
 import {EmailStep} from './components/EmailStep';
 import {saveEmailDraft} from './utils/saveEmailDraft';
-import {SimulateStep} from './components/SimulateStep';
-import {PersonaCandidates} from './components/PersonaCandidates';
+import {SimulationPreparation} from './components/SimulationPreparation';
 
 import {changeLeads, encodeLeadCsv, fetchLeads, importLeads} from './utils/uploadedLeads';
 import {persistNewCampaign} from './utils/createCampaign';
@@ -16,7 +15,6 @@ import {persistNewCampaign} from './utils/createCampaign';
 export default function App() {
   const [campaigns, setCampaigns] = useState<Campaign[]>(() => loadCampaigns());
   const [activeCampaignId, setActiveCampaignId] = useState<string | null>(null);
-  const candidateAction = useRef<HTMLButtonElement>(null);
   const [activeTab, setActiveTab] = useState<CampaignTab>('leads');
   const [defaultDailyLimit, setDefaultDailyLimit] = useState<number>(50);
   const [launchModalOpen, setLaunchModalOpen] = useState(false);
@@ -171,7 +169,7 @@ export default function App() {
       />
 
       {activeTab === 'leads' && (
-        <CampaignLeads key={activeCampaign.id} campaign={activeCampaign}
+        <CampaignLeads key={activeCampaign.id} campaign={activeCampaign} onImported={() => setActiveTab('simulate')}
           onRows={(leads, promoted) => {
             const sourceId = activeCampaign.id;
             setCampaigns(prev => prev.map(c => c.id === sourceId ? {
@@ -202,31 +200,9 @@ export default function App() {
         />
       )}
 
-      {activeTab === 'simulate' && activeCampaign.userId && !activeCampaign.id.startsWith('camp_') && (
-        <PersonaCandidates actionRef={candidateAction} key={activeCampaign.id} campaignId={activeCampaign.id} />
-      )}
-
       {activeTab === 'simulate' && (
-        <SimulateStep key={activeCampaign.id}
-          candidateAction={candidateAction}
-          campaignId={activeCampaign.userId && !activeCampaign.id.startsWith('camp_') ? activeCampaign.id : null}
-          simulation={activeCampaign.simulation}
-          onApplyCopyToEmail={(subject, body) => {
-            updateActiveCampaign((c) => ({
-              ...c,
-              steps: c.steps.map((step, idx) => {
-                if (idx !== 0) return step;
-                return {
-                  ...step,
-                  variants: step.variants.map((v) =>
-                    v.id === step.activeVariantId ? {...v, subject, body} : v,
-                  ),
-                };
-              }),
-            }));
-            setToast('Suggested copy applied to your active email variant');
-          }}
-        />
+        <SimulationPreparation key={activeCampaign.id}
+          campaignId={activeCampaign.userId && !activeCampaign.id.startsWith('camp_') ? activeCampaign.id : null} />
       )}
 
       {/* Launch / Pause Campaign Modal */}
